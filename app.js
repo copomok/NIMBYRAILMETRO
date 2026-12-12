@@ -21,6 +21,7 @@ function nav(i) {
 }
 nav(0);
 import {
+  boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -738,14 +739,23 @@ function arrivals(n) {
   return (
     [...boards]
       .map(([name, sides]) => {
-        const directions = [...sides]
-          .map(([dir, list]) => {
-            const next = list.filter((a) => a.d >= time).slice(0, 2);
-            return `<section class=side>
+        const directions = stationNeighbors(lines[name], n)
+          .map(
+            (names, i) =>
+              "<div class=sideColumn>" +
+              names
+                .filter((k) => sides.has(k))
+                .map((dir) => {
+                  const list = sides.get(dir);
+                  const next = list.filter((a) => a.d >= time).slice(0, 2);
+                  return `<section class=side>
  <div class=direction>${btn(esc(dir) + " 방면", () => showTable(name, dir))}${star(["역", n, name, dir].join("|"), true)}</div>
  ${next.map((a, i) => arrivalButton(a, time, i)).join("") || "<p>오늘 운행 종료</p>"}
  </section>`;
-          })
+                })
+                .join("") +
+              "</div>",
+          )
           .join("");
         return `<section class=lineBoard><div class=boardTitle>${tag(name)}${btn("시간표 ›", () => showTable(name, sides.keys().next().value), "on")}</div><div class=directions>${directions}</div></section>`;
       })
@@ -803,11 +813,11 @@ function table() {
   const [name, dir] = all.get(group),
     l = lines[name],
     sides = boards.get(name);
-  const adjacent = [dir, ...[...sides.keys()].filter((k) => k !== dir)].slice(
-    0,
-    2,
-  );
-  const columns = adjacent.map((k) => sides.get(k));
+  const adjacent = boardColumns(l, station, sides, dir);
+  const heading = (i) =>
+    (i ? "하행" : "상행") +
+    (adjacent[i] ? " · " + esc(adjacent[i]) + " 방면" : "");
+  const columns = adjacent.map((k) => sides.get(k) || []);
   const filtered = columns.map((col) =>
     col.filter((a) => !expressOnly || a.trip.cls),
   );
@@ -821,8 +831,8 @@ function table() {
     .map(
       (col, i) =>
         "<div><small>" +
-        esc(adjacent[i]) +
-        " 방면</small>" +
+        heading(i) +
+        "</small>" +
         (col
           .filter((a) => a.d >= time)
           .slice(0, 2)
@@ -836,7 +846,12 @@ function table() {
               () => openTrain(a.trip, a.i),
             ),
           )
-          .join("") || "<p>운행 종료</p>") +
+          .join("") ||
+          (!adjacent[i]
+            ? "<p>—</p>"
+            : !col.length
+              ? "<p>해당 열차 없음</p>"
+              : "<p>운행 종료</p>")) +
         "</div>",
     )
     .join("");
@@ -883,7 +898,7 @@ function table() {
      render();
    },
  )}"> 급행 이상</label></div>
- <div class="duo headings">${adjacent.map((n, i) => "<div>" + esc(n) + " 방면" + (filtered[i].length ? "<small>첫 " + clock(filtered[i][0].d) + " · 막 " + clock(filtered[i].at(-1).d) + "</small>" : "") + "</div>").join("")}</div>
+ <div class="duo headings">${adjacent.map((n, i) => "<div>" + heading(i) + (filtered[i].length ? "<small>첫 " + clock(filtered[i][0].d) + " · 막 " + clock(filtered[i].at(-1).d) + "</small>" : "") + "</div>").join("")}</div>
  ${
    hours.length
      ? hours
@@ -978,6 +993,7 @@ function stationPanel(n) {
   const nav = stationNeighbors(l, n).map(
     (neighbors, i) =>
       "<div>" +
+      (neighbors.length ? "<span>" + (i ? "하행" : "상행") + "</span>" : "") +
       neighbors
         .map((k) =>
           btn(i ? esc(k) + " ›" : "‹ " + esc(k), () => {

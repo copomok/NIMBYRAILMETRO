@@ -222,9 +222,18 @@ export function stationNeighbors(line, n) {
       if (s[i] !== n) continue;
       const prev = s[i - 1] ?? (loop ? s.at(-2) : null),
         next = s[i + 1];
-      if (prev && prev !== n) before.add(prev);
-      if (next && next !== n) after.add(next);
+      // 충청선처럼 역순으로 중복되는 공유 구간은 먼저 등록된 계통의 방향을 유지한다.
+      if (prev && prev !== n && !after.has(prev)) before.add(prev);
+      if (next && next !== n && !before.has(next)) after.add(next);
     }
   }
   return [[...before], [...after]];
+}
+
+// 좌측 기점 방면, 우측 종점 방면. 방면 선택은 같은 쪽의 분기만 바꾼다.
+export function boardColumns(line, station, sides, selected) {
+  return stationNeighbors(line, station).map((names) => {
+    const available = names.filter((n) => sides.has(n));
+    return available.includes(selected) ? selected : available[0];
+  });
 }
