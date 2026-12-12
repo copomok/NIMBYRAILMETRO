@@ -195,3 +195,78 @@ test("역 통계는 원본에 있는 경우에만 노출", () => {
   assert.equal(data.stations.서울.pax, 100);
   assert.ok(Object.values(data.stations).some((s) => s.pax === undefined));
 });
+import { blockedDuring, eventWindows } from "../geometry.mjs";
+test("차단 시작 전 통과, 재개 후 진입 및 급행 통과역의 제한 시간", () => {
+  const line = { routes: [{ stations: ["A", "B", "C", "D"] }] };
+  const trip = {
+    s: [
+      { n: "A", d: 15 },
+      { n: "B", a: 20, d: 21 },
+      { n: "C", a: 30, d: 31 },
+      { n: "D", a: 40 },
+    ],
+  };
+  const windows = (start, end) => [{ between: ["B", "C"], start, end }];
+  assert.equal(blockedDuring(line, trip, windows(10, 21)), false);
+  assert.equal(blockedDuring(line, trip, windows(30, 37)), false);
+  assert.equal(blockedDuring(line, trip, windows(26, 34)), true);
+  assert.equal(blockedDuring(line, trip, windows(26, 34), 1), false);
+  assert.equal(
+    blockedDuring(line, { s: [trip.s[0], trip.s[3]] }, windows(26, 34)),
+    true,
+  );
+  assert.deepEqual(
+    eventWindows(
+      [
+        {
+          between: ["B", "C"],
+          from: "2026-12-05T03:59:00+09:00",
+          to: "2026-12-05T04:05:00+09:00",
+        },
+      ],
+      Date.parse("2026-12-05T04:00:00+09:00"),
+    ),
+    windows(-1, 5),
+  );
+});
+test("차단된 편성은 같은 영업일 추천에서만 제외", () => {
+  const blocked = new Map([[0, new Set(sample.trips.map((t) => t.id))]]);
+  const q = { from: "A", to: "B", time: 1180, blocked };
+  assert.deepEqual(routes(sample.trips, q), []);
+  assert.equal(routes(sample.trips, { ...q, adjacent: true })[0][0].day, 1);
+});
+import { matchMetroStops } from "../source-map.mjs";
+test("같은 저장본과 연속 역 ID를 확인하고 간선과 동명이역을 배제한다", () => {
+  const lines = [{ name: "선", routes: [{ stations: ["가", "나", "다"] }] }];
+  const stations = Object.fromEntries(
+    ["가", "나", "다"].map((n) => [n, { lines: ["선"], xy: [1, 2] }]),
+  );
+  const points = ["가", "나", "다", "나"].map((name, i) => ({
+    id: String(i),
+    name,
+    lon: 1,
+    lat: 2,
+  }));
+  const source = { sha256: "test" };
+  const routes = {
+    source,
+    lines: [
+      { name: "선", stations: points.slice(0, 2) },
+      { name: "선 KTX", stations: points.slice(1, 3) },
+    ],
+  };
+  const map = { source, stations: points };
+  assert.throws(() =>
+    matchMetroStops(lines, stations, routes, {
+      ...map,
+      source: { sha256: "other" },
+    }),
+  );
+  matchMetroStops(lines, stations, routes, map);
+  assert.deepEqual(stations.가.game.lines, ["선"]);
+  assert.equal(stations.다.game, undefined);
+  const fresh = { 나: { lines: ["선"], xy: [1, 2] }, 가: stations.가 };
+  routes.lines.push({ name: "선", stations: [points[0], points[3]] });
+  matchMetroStops(lines, fresh, routes, map);
+  assert.equal(fresh.나.game, undefined);
+});

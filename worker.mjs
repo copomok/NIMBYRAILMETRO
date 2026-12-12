@@ -1,6 +1,6 @@
 import { index } from "./core.mjs";
 import { routes } from "./route.mjs";
-import { affected } from "./geometry.mjs";
+import { blockedDuring } from "./geometry.mjs";
 let trips;
 onmessage = async ({ data: q }) => {
   try {
@@ -10,12 +10,22 @@ onmessage = async ({ data: q }) => {
       trips = index(raw.schedule, q.changes).trips;
     }
     let available = trips;
-    if (q.closed?.length) {
+    if (q.windows?.length) {
       const { lines } = await (await fetch("network.json")).json();
       const byName = new Map(lines.map((l) => [l.name, l]));
-      available = trips.filter(
-        (t) => !affected(byName.get(t.line), t, q.closed),
-      );
+      q.blocked = new Map();
+      for (const day of [-1, 0, 1]) {
+        q.blocked.set(
+          day,
+          new Set(
+            trips
+              .filter((t) =>
+                blockedDuring(byName.get(t.line), t, q.windows, day),
+              )
+              .map((t) => t.id),
+          ),
+        );
+      }
     }
     const boundary = q.reverse ? q.time <= 240 : q.time >= 1200;
     q.adjacent = boundary && q.mode !== "첫차" && q.mode !== "막차";

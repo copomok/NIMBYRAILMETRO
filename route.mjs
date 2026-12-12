@@ -14,6 +14,7 @@ export function routes(
     exclude = "",
     before = Infinity,
     firstAt = null,
+    blocked,
     closed = [],
     adjacent = false,
   },
@@ -55,6 +56,7 @@ export function routes(
     const updated = new Map(best);
     for (const runDay of days)
       for (const t of candidates) {
+        if (blocked?.get(runDay)?.has(t.id)) continue;
         const s = t.s,
           len = s.length,
           offset = runDay * 1440;
@@ -167,6 +169,7 @@ export function routes(
           walk,
           day,
           exclude,
+          blocked,
           closed,
           firstAt: first,
           time: first,

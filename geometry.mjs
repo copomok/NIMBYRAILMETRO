@@ -71,3 +71,29 @@ function crosses(nodes, a, b) {
       ((n === a && nodes[i - 1] === b) || (n === b && nodes[i - 1] === a)),
   );
 }
+
+// 영업일 시작에 대한 상대 분으로 바꿔 워커와 화면이 같은 기준을 사용한다.
+export function eventWindows(events, dayStart) {
+  return events.map((e) => ({
+    between: e.between,
+    start: (Date.parse(e.from) - dayStart) / 60000,
+    end: (Date.parse(e.to) - dayStart) / 60000,
+  }));
+}
+
+// 통과역 시각은 보간하지 않고 양옆의 확인된 정차 시각을 범위로 사용한다.
+export function blockedDuring(line, trip, windows, day = 0) {
+  const offset = day * 1440;
+  return windows.some(({ between, start, end }) => {
+    if (trip.s[0].d + offset >= end || trip.s.at(-1).a + offset <= start)
+      return false;
+    if (!affected(line, trip, [between])) return false;
+    for (let i = 1; i < trip.s.length; i++) {
+      const prev = trip.s[i - 1],
+        next = trip.s[i];
+      if (prev.d + offset >= end || next.a + offset <= start) continue;
+      if (affected(line, { s: [prev, next] }, [between])) return true;
+    }
+    return false;
+  });
+}

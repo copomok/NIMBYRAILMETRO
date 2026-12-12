@@ -1,3 +1,4 @@
+import { matchMetroStops } from "./source-map.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -66,6 +67,12 @@ for (const l of lines) {
   if (g?.m.length === l.stations.length)
     l.stations.forEach((n, i) => (stations[n].xy ??= g.m[i]));
 }
+matchMetroStops(
+  lines,
+  stations,
+  JSON.parse(read("data/nimbi_ingame_line_routes.json")),
+  context.NIMBI_LATEST_MAP,
+);
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],
