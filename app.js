@@ -20,7 +20,12 @@ function nav(i) {
     .join("");
 }
 nav(0);
-import { restrictions, affected, sections } from "./geometry.mjs";
+import {
+  restrictions,
+  eventWindows,
+  blockedDuring,
+  sections,
+} from "./geometry.mjs";
 import {
   service,
   clock,
@@ -352,19 +357,28 @@ function snapshot() {
 }
 let activeEvents = [],
   schedule;
+let windows = [],
+  currentDay;
 function updateRestrictions() {
+  const start = new Date();
+  if (start.getHours() < 4) start.setDate(start.getDate() - 1);
+  start.setHours(4, 0, 0, 0);
   const current = restrictions(data.events || [], data.lines);
   if (
+    start.getTime() === currentDay &&
     current.map((e) => e.id).join() === activeEvents.map((e) => e.id).join() &&
     db
   )
     return;
+  const changed = currentDay !== start.getTime();
+  currentDay = start.getTime();
+  windows = eventWindows(current, currentDay);
   activeEvents = current;
   const closed = current.map((e) => e.between);
   const next = index(schedule);
   if (closed.length) {
     const excluded = new Set(
-      next.trips.filter((t) => affected(lines[t.line], t, closed)),
+      next.trips.filter((t) => blockedDuring(lines[t.line], t, windows)),
     );
     next.trips = next.trips.filter((t) => !excluded.has(t));
     for (const [n, list] of next.byLine)
@@ -385,12 +399,16 @@ function updateRestrictions() {
     requestId++;
     pending = false;
     notify(
-      closed.length
-        ? "운행 제한이 변경됐습니다. 경로를 다시 확인하세요."
-        : "차단 종료 · 경로를 다시 확인하세요.",
+      changed
+        ? "새 영업일이 시작되었습니다. 시간표를 갱신했습니다."
+        : closed.length
+          ? "운행 제한이 변경됐습니다. 경로를 다시 확인하세요."
+          : "차단 종료 · 경로를 다시 확인하세요.",
     );
   }
+  const refresh = !!db;
   db = next;
+  if (refresh && page !== "검색") render();
 }
 function disruption() {
   if (!activeEvents.length) return "";
@@ -902,7 +920,7 @@ function mapPage() {
     ) +
     "<small>" +
     (mapMode === "지리"
-      ? "인게임 역 좌표 · 미검증 선로 생략"
+      ? "채운 점은 인게임 계통 대조 완료 · 빈 점은 역 DB 기준 · 미검증 선로 생략"
       : "단순화한 연결도 · 실제 선형과 다릅니다") +
     " · 이중 원 환승 · 사각형 급행 정차 · 삼각형 직전 정차역</small>" +
     (selected
@@ -920,6 +938,13 @@ function mapPage() {
             }),
         ) +
         tags(selected) +
+        (mapMode === "지리"
+          ? "<small>" +
+            (matchedStop(selected)
+              ? "인게임 정차 순서와 역 ID 확인"
+              : "역 DB 좌표 · 계통 대조 미확인") +
+            "</small>"
+          : "") +
         "</div>"
       : "")
   );
@@ -927,6 +952,10 @@ function mapPage() {
 function scale(k) {
   zoom = Math.min(100, Math.max(1, zoom * k));
   draw();
+}
+function matchedStop(n) {
+  const match = stations[n].game;
+  return match && (!focus || match.lines.includes(focus)) ? match : null;
 }
 function setupMap() {
   const c = $("canvas"),
@@ -938,7 +967,7 @@ function setupMap() {
   for (const l of ls)
     for (const r of l.routes) {
       r.stations.forEach((n, i) => {
-        const [x, y] = geo ? stations[n].xy : r.xy[i];
+        const [x, y] = geo ? (matchedStop(n)?.xy ?? stations[n].xy) : r.xy[i];
         pts[n] ??= geo ? [x, -y * 1.26] : [x, y];
       });
       if (!geo) edges.push([l, r.stations]);
@@ -1066,7 +1095,10 @@ function setupMap() {
             : stations[n].lines.length > 1
               ? 4
               : 2;
-      ctx.fillStyle = paper;
+      ctx.fillStyle =
+        geo && matchedStop(n)
+          ? lines[focus || matchedStop(n).lines[0]].color
+          : paper;
       ctx.strokeStyle = r < 2 ? lines[stations[n].lines[0]].color : ink;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1222,7 +1254,7 @@ function run(override) {
     reverse,
     time,
     walk: prefs.walk,
-    closed: activeEvents.map((e) => e.between),
+    windows,
     version: data.version,
     ...override,
   };
@@ -1606,6 +1638,11 @@ function showTrainMap(n) {
   go(1);
 }
 function trainPage() {
+  if (windows.length && blockedDuring(lines[train.line], train, windows))
+    return (
+      "<p>운행 제한 구간을 지나는 열차입니다. 다른 열차를 확인하세요.</p>" +
+      btn("노선 보기", () => viewLine(train.line), "chip")
+    );
   const t = train,
     p = position(t, now()),
     end = now() >= t.s.at(-1).a;
