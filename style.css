@@ -1805,9 +1805,7 @@ body[data-view="안내"] .mast .tag {
   background: var(--paper);
   padding: 0 12px 10px;
 }
-.side:only-child {
-  grid-column: 1/-1;
-}
+
 .direction button {
   padding: 0;
   text-align: left;
@@ -1942,4 +1940,32 @@ body[data-view="1"] .panel {
 }
 #info summary small {
   font-weight: 400;
+}
+
+.sideColumn {
+  background: var(--paper);
+}
+.sideColumn:empty {
+  display: none;
+}
+.sideColumn:not(:empty):only-child,
+.directions:has(.sideColumn:empty) .sideColumn:not(:empty) {
+  grid-column: 1/-1;
+}
+.side + .side {
+  border-top: 1px solid var(--line);
+}
+.stationBand span {
+  display: block;
+  font-size: 0.73rem;
+  font-weight: 500;
+  padding-top: 2px;
+}
+.stationBand button {
+  min-height: 40px;
+  padding-top: 0;
+}
+.schedule .headings > div {
+  font-size: 0.9rem;
+  padding-inline: 4px;
 }

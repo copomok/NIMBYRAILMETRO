@@ -38,7 +38,18 @@ with sync_playwright() as p:
     assert t.locator('.lineBoard').first.locator('.direction button:first-child').all_text_contents()==['서호공원 방면','곡정 방면']
     assert t.locator('.lineBoard').last.locator('.side').count()==1
     t.locator('.lineBoard').first.locator('.direction button:first-child').last.click()
-    assert t.locator('.headings>div').first.inner_text().startswith('곡정 방면')
+    def check_order():
+        assert t.locator('.headings>div').first.inner_text().startswith('상행 · 서호공원 방면')
+        assert t.locator('.headings>div').last.inner_text().startswith('하행 · 곡정 방면')
+    check_order()
+    select('방면','경부선 · 서호공원 방면')
+    check_order()
+    select('방면','장호원선 · 곡정 방면')
+    assert t.locator('.headings>div').last.inner_text().startswith('하행 · 곡정 방면')
+    assert not t.locator('.hour>div:first-child button').count()
+    snap('terminal-table')
+    select('방면','경부선 · 곡정 방면')
+    check_order()
     t.locator('.sheetTitle button').first.click()
     assert t.locator('header .back').is_visible()
     click('☆ 저장')
@@ -87,6 +98,7 @@ with sync_playwright() as p:
     pick('수원')
     click('지도')
     snap('panel')
+    assert t.locator('.stationBand span').all_text_contents()==['상행','하행']
     assert t.locator('.stationBand button').all_text_contents()==['‹ 서호공원','곡정 ›']
     t.locator('.lineChoices').get_by_text('성남화성선').click()
     assert t.locator('.stationBand button').all_text_contents()==['‹ 팔달문','고색 ›']

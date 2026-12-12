@@ -481,3 +481,20 @@ test("노선도에서 종점, 순환선, 지선의 인접역을 구분한다", (
     [["다"], ["나"]],
   );
 });
+import { boardColumns } from "../geometry.mjs";
+test("방면 선택과 무관하게 모든 출발편은 상행 왼쪽, 하행 오른쪽에만 표시된다", () => {
+  const lines = Object.fromEntries(data.lines.map((l) => [l.name, l]));
+  for (const [station, list] of db.byStation) {
+    for (const [name, sides] of stationBoards(lines, station, list)) {
+      const line = lines[name],
+        [up, down] = stationNeighbors(line, station);
+      for (const dir of sides.keys()) {
+        assert.notEqual(up.includes(dir), down.includes(dir));
+        const [left, right] = boardColumns(line, station, sides, dir);
+        assert.equal(up.includes(dir) ? left : right, dir);
+        assert.ok(!left || up.includes(left));
+        assert.ok(!right || down.includes(right));
+      }
+    }
+  }
+});
