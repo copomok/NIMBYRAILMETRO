@@ -220,21 +220,30 @@ function viewLine(n) {
   line = n;
   go(3);
 }
+function mast(title, body = "") {
+  return "<section class=mast><h1>" + title + "</h1>" + body + "</section>";
+}
 function find() {
-  return `<h1>${target || "통합"} 검색</h1><div class=lookup>${icon(5)}<input type=search id=q placeholder="역명, 초성 또는 노선명" aria-label="검색어" value="${esc(query)}"></div><div id=list>${matches()}</div>`;
+  return `<section class=mast><h1>${target || "통합"} 검색</h1><div class=lookup>${icon(5)}<input type=search id=q placeholder="역명, 초성 또는 노선명" aria-label="검색어" value="${esc(query)}"></div></section><div id=list>${matches()}</div>`;
 }
 function nearby() {
   const n = prefs.near,
     s = stations[n];
   if (!s)
-    return box(
-      "가상 철도에서 가까운 역을 찾을 기준역을 선택하세요." +
-        btn("기준역 설정", () => search("기준역"), "primary wide"),
+    return (
+      mast("가까운 역") +
+      box(
+        "가상 철도에서 가까운 역을 찾을 기준역을 선택하세요." +
+          btn("기준역 설정", () => search("기준역"), "primary wide"),
+      )
     );
   const [x, y] = s.xy;
   return (
-    `<h1>${esc(n)} 주변</h1>` +
-    btn("기준역 변경", () => search("기준역"), "chip") +
+    mast(
+      esc(n) + " 주변",
+      btn(glyph("pin") + "기준역 변경", () => search("기준역"), "nearBtn"),
+    ) +
+    "<h2>가까운 역 <small>직선거리 기준</small></h2><section class=group>" +
     names
       .filter((k) => k !== n && stations[k].xy)
       .map((k) => {
@@ -248,12 +257,18 @@ function nearby() {
       .slice(0, 10)
       .map(([k, d]) =>
         btn(
-          esc(k) + " · 직선 약 " + d.toFixed(1) + " km " + tags(k),
+          "<strong class=distance>" +
+            d.toFixed(1) +
+            " km</strong><b>" +
+            esc(k) +
+            "</b><br>" +
+            tags(k),
           () => openStation(k),
           "item wide",
         ),
       )
-      .join("")
+      .join("") +
+    "</section>"
   );
 }
 function favorites(edit = false) {
@@ -325,6 +340,8 @@ function history() {
     .join("");
 }
 const art = {
+  time: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14",
+  check: "M4 12L10 18L20 6",
   pin: "M19 10C19 15 12 22 12 22S5 15 5 10A7 7 0 1 1 19 10ZM15 10A3 3 0 1 1 9 10A3 3 0 1 1 15 10",
   bell: "M4 17H20L18 14V10A6 6 0 0 0 6 10V14ZM10 20Q12 23 14 20M12 2V4",
   star: "M12 3L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z",
@@ -542,8 +559,15 @@ function render() {
       검색: find,
       근처: nearby,
       관리: () =>
-        favorites(true) +
-        history() +
+        mast("즐겨찾기 관리") +
+        "<h2>" +
+        glyph("star") +
+        "즐겨찾기</h2>" +
+        box(favorites(true)) +
+        "<h2>" +
+        glyph("time") +
+        "최근 검색</h2>" +
+        box(history() || "<p>아직 검색 기록이 없어요.</p>") +
         btn("최근 검색 전체 삭제", () => {
           prefs.recent = [];
           save();
@@ -559,9 +583,11 @@ function render() {
   main.innerHTML =
     (page === 2 ? "" : disruption()) +
     (typeof page === "string" && !["열차", "시간표"].includes(page)
-      ? btn("‹ " + tabs[tab], () => go(tab), "on")
+      ? btn(glyph("next") + tabs[tab], () => go(tab), "back")
       : "") +
     fn();
+  $("header .back")?.remove();
+  if ($("main .back")) $("header").prepend($("main .back"));
   if ($("#q")) {
     const base = actions.length;
     $("#q").oninput = (e) => {
@@ -661,7 +687,7 @@ function groups() {
 function trainLink(t, i, d) {
   const pos = position(t, now());
   return btn(
-    `<strong>${clock(d)} · ${left(d)}</strong>　${ring(t)}${esc(t.dest)}행 ${grade(t)}<br><small>도착 ${clock(t.s[i].a)} · ${plat(t, i)} · ${pos ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state : "운행 전"}</small>`,
+    `<strong class=countdown>${left(d)}</strong><time>${clock(d)}</time>　${ring(t)}${esc(t.dest)}행 ${grade(t)}<br><small>도착 ${clock(t.s[i].a)} · ${plat(t, i)} · ${pos ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state : "운행 전"}</small>`,
     () => openTrain(t, i),
     "item wide",
   );
@@ -671,8 +697,10 @@ function detail() {
     s = stations[n];
   if (!s) return "역을 찾을 수 없습니다.";
   const head =
-    row("<h1>" + esc(n) + "</h1>" + star("역|" + n)) +
-    tags(n) +
+    mast(
+      esc(n),
+      "<div class=saveStation>" + star("역|" + n) + "</div>" + tags(n),
+    ) +
     box(
       row(
         ["출발", "경유", "도착"]
@@ -917,13 +945,14 @@ function mapPage() {
     .filter((l) => region === "전체" || l.region === region)
     .map((l) => l.name);
   return (
-    (tracking ? btn("추적 해제", untrack, "chip") : "") +
     (highlight
       ? "<p>검색 경로 · 분기를 확정할 수 없는 구간은 강조 생략</p>"
       : "") +
     "<div class=mapTop>" +
-    btn(icon(4) + "<span class=sr>더보기 메뉴</span>", () => go(4)) +
-    btn("역명 검색 · 즐겨찾기", () => search(), "search wide") +
+    (tracking
+      ? btn("추적 해제", untrack, "stopTracking")
+      : btn(icon(4) + "<span class=sr>더보기 메뉴</span>", () => go(4))) +
+    btn(icon(5) + "역명 검색 · 즐겨찾기", () => search(), "search wide") +
     "</div>" +
     "<div class=mapTools>" +
     select("지역", regions, region, (r) => {
@@ -1417,20 +1446,32 @@ function planner() {
   if (results.length) return summary();
 
   return (
-    "<h1>경로 검색</h1>" +
+    mast("경로 검색") +
     disruption() +
     box(
-      row(
-        btn(esc(from) || "출발역", () => search("출발"), "grow chip") +
-          btn("교환", () => {
+      "<div class=journey>" +
+        btn(
+          "<small>출발</small><b>" + (esc(from) || "출발역") + "</b>",
+          () => search("출발"),
+          "place",
+        ) +
+        btn(
+          glyph("swap") + "<span class=sr>교환</span>",
+          () => {
             [from, to] = [to, from];
             results = [];
             render();
-          }) +
-          btn(esc(to) || "도착역", () => search("도착"), "grow chip"),
-      ) +
+          },
+          "reverse",
+        ) +
+        btn(
+          "<small>도착</small><b>" + (esc(to) || "도착역") + "</b>",
+          () => search("도착"),
+          "place finish",
+        ) +
+        "</div>" +
         row(
-          btn(esc(via) || "+ 경유역", () => search("경유")) +
+          btn(esc(via) || "+ 경유역", () => search("경유"), "chip") +
             (via
               ? btn("경유 삭제", () => {
                   via = "";
@@ -1465,7 +1506,20 @@ function planner() {
         `<p>현재 영업일 04시 기준 · 환승 도보 각 ${prefs.walk}분 추정</p>` +
         btn(pending ? "검색 중…" : "경로 찾기", () => run(), "primary wide"),
     ) +
-    esc(message)
+    esc(message) +
+    (prefs.recent.some((n) => stations[n])
+      ? "<h2>" +
+        glyph("time") +
+        "최근 찾은 역 <small>" +
+        (!from ? "출발역" : "도착역") +
+        " 선택</small></h2><div class=recentStops>" +
+        prefs.recent
+          .filter((n) => stations[n])
+          .slice(0, 6)
+          .map((n) => btn(esc(n), () => setStop(!from ? "출발" : "도착", n)))
+          .join("") +
+        "</div>"
+      : "")
   );
 }
 function summary() {
@@ -1491,7 +1545,11 @@ function summary() {
       go(2);
     }) +
     "</div>" +
-    "<section class=summary>" +
+    "<section class=summary><div class=od>" +
+    esc(from) +
+    glyph("next") +
+    esc(to) +
+    "</div>" +
     row(
       "<small>소요시간 · " +
         lastQuery.mode +
@@ -1689,10 +1747,11 @@ function live() {
           esc(t.dest) +
           "행 " +
           grade(t) +
-          "<br>" +
+          "<br><small>" +
           esc(p.next) +
           " " +
-          (p.state === "접근" ? "접근" : "방면"),
+          (p.state === "접근" ? "접근" : "방면") +
+          "</small>",
         () => openTrain(t),
         "wide chip",
       ),
@@ -1713,10 +1772,12 @@ function live() {
     );
   }
   return (
-    "<h1>열차 위치</h1>" +
-    row(
-      select("노선", Object.keys(lines), line, (v) => viewLine(v)) +
-        star("노선|" + line),
+    mast(
+      "열차 위치",
+      row(
+        select("노선", Object.keys(lines), line, (v) => viewLine(v)) +
+          star("노선|" + line),
+      ),
     ) +
     row(
       tag(line) +
@@ -1844,13 +1905,16 @@ function assist() {
     (next && t > next.d && done
       ? "<p class=disruption>연결 열차가 출발했습니다. 환승역에서 다시 검색하세요.</p>"
       : "") +
-    "<h1>" +
-    state +
-    "</h1>" +
-    tag(l.line) +
-    esc(l.dest) +
-    "행 " +
-    grade(l) +
+    mast(state, tag(l.line) + esc(l.dest) + "행 " + grade(l)) +
+    "<section class=rideProgress><div><b>" +
+    esc(s[0].n) +
+    "</b><small>예정 " +
+    clock(l.a) +
+    "</small><b>" +
+    esc(s.at(-1).n) +
+    '</b></div><progress aria-label="예상 운행 진행률" max="1" value="' +
+    Math.min(1, Math.max(0, (t - l.d) / Math.max(1, l.a - l.d))) +
+    '"></progress></section>' +
     box(
       !g.boarded
         ? "<h2>" +
@@ -2004,7 +2068,8 @@ async function alarm(t, label) {
 }
 function notices() {
   return (
-    "<h1>운행 공지</h1><p>가상 철도 사고 기록 · 간선 운휴 번호는 전철에 적용하지 않습니다.</p>" +
+    mast("운행 공지") +
+    "<p>가상 철도 사고 기록 · 간선 운휴 번호는 전철에 적용하지 않습니다.</p>" +
     (data.events || [])
       .filter((e) => Date.parse(e.to) <= Date.now())
       .map(
@@ -2025,9 +2090,9 @@ function notices() {
     data.notices
       .map(
         (n) =>
-          "<details><summary>" +
+          "<details><summary><time>" +
           esc(n.date) +
-          " " +
+          "</time>" +
           esc(n.title) +
           "</summary>" +
           esc(n.body?.replace(/<[^>]*>/g, "")) +
@@ -2049,17 +2114,24 @@ function more() {
       }),
     );
   return (
-    "<h1>더보기</h1>" +
-    btn("즐겨찾기 · 최근 검색 관리", () => go("관리"), "wide item") +
-    btn("운행 공지", () => go("공지"), "wide item") +
-    "<details><summary>이용 기록</summary>" +
+    mast("더보기") +
+    '<section class="group settings">' +
+    btn(
+      glyph("star") + "즐겨찾기 · 최근 검색 관리",
+      () => go("관리"),
+      "wide item",
+    ) +
+    btn(glyph("bell") + "운행 공지", () => go("공지"), "wide item") +
+    "<details><summary>" +
+    glyph("time") +
+    "이용 기록</summary>" +
     prefs.history.map(esc).join("<br>") +
     btn("기록 삭제", () => {
       prefs.history = [];
       save();
       render();
     }) +
-    "</details>" +
+    "</details></section><h2>이용 설정</h2>" +
     box(
       setting("경로 기본값", "mode", modes) +
         setting(
@@ -2071,6 +2143,7 @@ function more() {
         setting("테마", "theme", ["시스템", "라이트", "다크"]) +
         setting("글자 크기", "size", ["기본", "크게"]),
     ) +
+    "<h2>알림</h2><section class=group>" +
     btn(
       prefs.alert ? "시스템 알림 끄기" : "시스템 알림 켜기",
       async () => {
@@ -2088,7 +2161,7 @@ function more() {
       },
       "chip",
     ) +
-    "<p>앱 실행 중에만 출발과 하차 접근을 알립니다. 백그라운드에서는 지연될 수 있습니다.</p><h2>서비스 소개</h2>가상 철도 NIMBY Rail 기반으로 한국 철도의 공식 실시간 서비스가 아닙니다.<p>원본 " +
+    "<p>앱 실행 중에만 출발과 하차 접근을 알립니다. 백그라운드에서는 지연될 수 있습니다.</p></section><h2>서비스 소개</h2><section class=group>가상 철도 NIMBY Rail 기반으로 한국 철도의 공식 실시간 서비스가 아닙니다.<p>원본 " +
     esc(data.version) +
     " · 생성 " +
     new Date(data.updated).toLocaleString("ko-KR") +
@@ -2098,7 +2171,7 @@ function more() {
     (installed()
       ? "설치형 앱으로 실행 중"
       : btn("앱 설치", installApp, "primary wide")) +
-    '<p><a href="https://github.com/copomok/NIMBYRAILMETRO/issues/new">오류 제보</a></p>'
+    '<p><a href="https://github.com/copomok/NIMBYRAILMETRO/issues/new">오류 제보</a></p></section>'
   );
 }
 window.addEventListener("resize", () => {
