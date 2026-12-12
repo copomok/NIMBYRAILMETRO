@@ -146,7 +146,7 @@ export function diagramCurve(edge, xy, offset) {
     const t = unit([0, 0], [dir[0] + sign * v[0], dir[1] + sign * v[1]]);
     const [x, y] = t[0] * dir[0] + t[1] * dir[1] > 0.68 ? t : dir;
     const start = [p[0] - offset * y, p[1] + offset * x];
-    const h = sign * len * 0.34;
+    const h = sign * Math.min(6, len * 0.14);
     return [start, [start[0] + x * h, start[1] + y * h]];
   }
   return [...end(A, prev, 1), ...end(B, next, -1).reverse()];

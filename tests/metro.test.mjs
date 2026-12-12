@@ -319,3 +319,29 @@ test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선
     assert.equal(new Set(paths.map((p) => String(p[0]))).size, e.names.length);
   }
 });
+
+test("안내도에서 수평·수직·대각선 구간이 다수이고 급회전은 제한된다", () => {
+  let count = 0,
+    aligned = 0,
+    turns = 0,
+    sharp = 0;
+  for (const line of data.lines)
+    for (const r of line.routes) {
+      let last;
+      for (let i = 1; i < r.stations.length; i++) {
+        const [a, b] = data.layout[r.stations[i - 1]],
+          [x, y] = data.layout[r.stations[i]];
+        const angle = Math.atan2(y - b, x - a);
+        if (a === x || b === y || Math.abs(x - a) === Math.abs(y - b))
+          aligned++;
+        count++;
+        if (last !== undefined) {
+          turns++;
+          if (Math.cos(angle - last) < 0.5 - 1e-8) sharp++;
+        }
+        last = angle;
+      }
+    }
+  assert.ok(aligned / count > 0.65);
+  assert.ok(sharp / turns < 0.08);
+});
