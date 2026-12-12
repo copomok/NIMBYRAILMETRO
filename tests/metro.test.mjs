@@ -270,3 +270,24 @@ test("같은 저장본과 연속 역 ID를 확인하고 간선과 동명이역�
   matchMetroStops(lines, fresh, routes, map);
   assert.equal(fresh.나.game, undefined);
 });
+
+import tracks from "../tracks.json" with { type: "json" };
+test("일반 노선도에서 모든 역이 고유한 위치를 갖는다", () => {
+  const coords = Object.values(data.layout);
+  assert.deepEqual(
+    Object.keys(data.layout).sort(),
+    Object.keys(data.stations).sort(),
+  );
+  assert.equal(new Set(coords.map(String)).size, coords.length);
+  assert.ok(coords.every((p) => p.length === 2 && p.every(Number.isFinite)));
+});
+test("정밀 선로와 역 좌표의 저장본 일치", () => {
+  assert.ok(data.mapSource);
+  assert.equal(tracks.mapSource, data.mapSource);
+  assert.ok(tracks.geometry.length > 0);
+  for (const path of tracks.geometry)
+    assert.ok(
+      path.length >= 2 &&
+        path.every((p) => p.length === 2 && p.every(Number.isFinite)),
+    );
+});

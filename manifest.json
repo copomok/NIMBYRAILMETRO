@@ -6,9 +6,34 @@
   "short_name": "님비메트로",
   "display": "standalone",
   "background_color": "#08111b",
-  "theme_color": "#1057dc",
+  "theme_color": "#2635a9",
   "icons": [
-    { "src": "192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "512.png", "sizes": "512x512", "type": "image/png" }
+    {
+      "src": "192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "lang": "ko",
+  "description": "님비레일 가상 전철 노선도, 경로 검색과 시간표",
+  "categories": ["travel", "navigation"],
+  "shortcuts": [
+    {
+      "name": "노선도",
+      "url": "./?tab=1"
+    },
+    {
+      "name": "경로 검색",
+      "url": "./?tab=2"
+    },
+    {
+      "name": "열차 위치",
+      "url": "./?tab=3"
+    }
   ]
 }

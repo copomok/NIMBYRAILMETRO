@@ -3,23 +3,44 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
-  /><meta name="theme-color" content="#1057dc" /><title>님비레일 메트로</title
-  ><link rel="manifest" href="manifest.json" /><link
+  /><meta name="theme-color" content="#2635a9" /><title>님비레일 메트로</title
+  ><meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="님비메트로" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.json" /><link
     rel="icon"
     href="192.png"
   /><link rel="apple-touch-icon" href="192.png" /><link
     rel="stylesheet"
-    href="style.css?v=2026121203"
+    href="style.css?v=2026121204"
   />
   <body>
     <header>
       <img src="192.png" width="32" height="32" alt="" /><b
         >NIMBIRAIL <em>METRO</em></b
-      ><small id="clock"></small>
+      ><small id="clock"></small><span id="installSlot"></span>
     </header>
     <aside role="status"></aside>
+    <dialog id="installHelp" aria-labelledby="installTitle">
+      <form method="dialog">
+        <img src="192.png" width="52" height="52" alt="" />
+        <h2 id="installTitle">메트로 앱 설치</h2>
+        <p>
+          설치 후 홈 화면에서 바로 열고, 저장된 노선도와 시간표를 오프라인에서도
+          이용하세요.
+        </p>
+        <b>iPhone · iPad</b>
+        <p>Safari 공유 메뉴에서 ‘홈 화면에 추가’를 선택하세요.</p>
+        <b>Android · 데스크톱</b>
+        <p>
+          Chrome 메뉴에서 ‘앱 설치’ 또는 ‘홈 화면에 추가’를 선택하세요. 설치
+          메뉴가 없으면 기본 브라우저로 열어 주세요.
+        </p>
+        <button class="primary wide">닫기</button>
+      </form>
+    </dialog>
     <main>전철 정보를 불러오는 중…</main>
     <nav aria-label="주 메뉴"></nav>
-    <script type="module" src="app.js?v=2026121203"></script>
+    <script type="module" src="app.js?v=2026121204"></script>
   </body>
 </html>

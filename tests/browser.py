@@ -62,6 +62,12 @@ with sync_playwright() as p:
     t.locator('.jumps button').first.click()
     click('노선도')
     snap('map')
+    def precision():
+        click('지리 지도 보기')
+        t.wait_for_function("Number(document.querySelector('canvas')?.dataset.trackCount)>0")
+    precision()
+    snap('precision')
+    click('노선도 보기')
     click('전체 보기')
     snap('fullmap')
     select('지역','수도권')
@@ -151,6 +157,9 @@ with sync_playwright() as p:
     pick('수원')
     run()
     snap('offline-route')
+    t.goto(t.url.split('?')[0]+'?tab=1')
+    precision()
+    snap('offline-precision')
     print(len(list(out.glob('*.png'))),'screens',errors)
     assert not errors
     b.close()

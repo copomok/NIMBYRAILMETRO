@@ -14,7 +14,7 @@ node --test tests/*.mjs
 python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 ```
 
-브라우저에서 해당 서버의 /NIMBYRAILMETRO/ 경로를 연다. 다른 위치의 원본은 node build.mjs /절대경로/NIMBYRAILTABLE 로 지정한다. 빌드는 원본 index.html의 data 스크립트를 사고 계획까지 실제 순서대로 Node vm에서 실행한다. vm은 보안 격리 기능이 없으므로 임의의 외부 스크립트를 넣지 않는다. 원본을 바꿀 때마다 빌드와 테스트를 반복한다. network.json, services.json, sw.js는 생성물로 관리하며 직접 편집하지 않는다.
+브라우저에서 해당 서버의 /NIMBYRAILMETRO/ 경로를 연다. 다른 위치의 원본은 node build.mjs /절대경로/NIMBYRAILTABLE 로 지정한다. 빌드는 원본 index.html의 data 스크립트를 사고 계획까지 실제 순서대로 Node vm에서 실행한다. vm은 보안 격리 기능이 없으므로 임의의 외부 스크립트를 넣지 않는다. 원본을 바꿀 때마다 빌드와 테스트를 반복한다. network.json, services.json, tracks.json, sw.js는 생성물로 관리하며 직접 편집하지 않는다.
 
 ## 검증
 
@@ -40,4 +40,12 @@ python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 
 ## 배포 준비
 
-검증과 승인을 마친 후 기존 배포 절차에서 NIMBYRAILMETRO/ 아래에 index.html, manifest.json, 두 PNG, style.css, app.js, core.mjs, route.mjs, geometry.mjs, worker.mjs 및 위 생성물 3개를 포함한다. node package.mjs 명령으로 정적 게시 파일을 dist/에 모을 수 있다. GitHub Pages가 소스 브랜치를 그대로 서비스할 경우 무시된 생성물이 빠지므로 빌드 결과를 포함하는 게시 단계가 필요하다. 기존 앱 자산과 기존 서비스워커는 변경하지 않는다. 신규 앱 버전 변경 시 index.html 쿼리와 sw.template.js의 version을 같은 날짜형 값으로 올린다. 오프라인 묶음은 scope별 IndexedDB를 사용한다. 새 서비스워커 적용 시 기존 탭을 닫고 다시 연다. 운영 게시 전 기존 앱의 실패 테스트와 모바일 실기기 설치를 별도로 확인해야 한다.
+검증과 승인을 마친 후 기존 배포 절차에서 NIMBYRAILMETRO/ 아래에 index.html, manifest.json, 두 PNG, style.css, app.js, core.mjs, route.mjs, geometry.mjs, worker.mjs 및 위 생성물 4개를 포함한다. node package.mjs 명령으로 정적 게시 파일을 dist/에 모을 수 있다. GitHub Pages가 소스 브랜치를 그대로 서비스할 경우 무시된 생성물이 빠지므로 빌드 결과를 포함하는 게시 단계가 필요하다. 기존 앱 자산과 기존 서비스워커는 변경하지 않는다. 신규 앱 버전 변경 시 index.html 쿼리와 sw.template.js의 version을 같은 날짜형 값으로 올린다. 오프라인 묶음은 scope별 IndexedDB를 사용한다. 새 서비스워커 적용 시 기존 탭을 닫고 다시 연다. 운영 게시 전 기존 앱의 실패 테스트와 모바일 실기기 설치를 별도로 확인해야 한다.
+
+
+## 지도와 앱 설치
+
+- `RAILRINK_ROOT=/절대경로/Railrink node package.mjs`로 Railrink의 buildRailNetwork에서 선로 곡선을 추출한다. 동일 저장본의 원시 선로와 다르면 빌드를 중단한다. 환경 변수와 인접 Railrink 저장소가 모두 없으면 같은 저장본의 tracks를 사용한다.
+- 지리 지도에서 기차를 포함한 전체 선로는 회색으로만 표시한다. 역과 전철 계통의 대응은 선로 소유를 뜻하지 않는다. 경로 검색은 별도 시간표를 사용한다.
+- 일반 노선도는 layout.mjs에서 역 간격과 분기 각도를 조정한다. 역 사이 화면 거리는 실제 거리와 다르다.
+- 홈 오른쪽 위 설치 아이콘으로 설치하거나 기기별 안내를 확인한다. 첫 온라인 방문에서 서비스워커가 전체 자료를 저장한 뒤 오프라인에서도 노선도, 경로 검색, 열차 위치 바로가기를 열 수 있다.

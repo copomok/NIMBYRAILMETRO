@@ -1,4 +1,5 @@
 import { matchMetroStops } from "./source-map.mjs";
+import { diagram } from "./layout.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -73,6 +74,28 @@ matchMetroStops(
   JSON.parse(read("data/nimbi_ingame_line_routes.json")),
   context.NIMBI_LATEST_MAP,
 );
+// Railrink buildRailNetwork의 geometry는 같은 저장본의 원시 경로만 포함한다.
+// 간선 전용 보정선(renderGeometry)과 근접 연결은 넣지 않는다.
+const latestMap = context.NIMBI_LATEST_MAP;
+const railPath = resolve(
+  process.env.RAILRINK_ROOT || "../Railrink",
+  "js/rail-map.js",
+);
+const raw = latestMap.tracks.filter(
+  (path) => Array.isArray(path) && path.length > 1,
+);
+let geometry = raw;
+if (fs.existsSync(railPath)) {
+  const { buildRailNetwork } = await import(railPath);
+  geometry = buildRailNetwork({ data: { latestMap }, trains: [] }).geometry;
+  if (JSON.stringify(raw) !== JSON.stringify(geometry))
+    throw Error("Railrink 원시 선로 검증 실패");
+  console.log("Railrink", geometry.length);
+} else if (process.env.RAILRINK_ROOT)
+  throw Error("Railrink 모듈을 찾지 못했습니다");
+const layout = diagram(lines);
+const mapSource = latestMap.source.sha256;
+fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry }));
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],
@@ -85,6 +108,8 @@ fs.writeFileSync(
   JSON.stringify({
     version,
     updated,
+    layout,
+    mapSource,
     stations,
     events,
     lines,
@@ -106,6 +131,7 @@ const { createHash } = await import("node:crypto");
 const hash = createHash("sha256");
 for (const file of [
   "network.json",
+  "tracks.json",
   "services.json",
   "index.html",
   "app.js",
