@@ -39,13 +39,13 @@ with sync_playwright() as p:
     assert t.locator('.lineBoard').last.locator('.side').count()==1
     t.locator('.lineBoard').first.locator('.direction button:first-child').last.click()
     def check_order():
-        assert t.locator('.headings>div').first.inner_text().startswith('상행 · 서호공원 방면')
-        assert t.locator('.headings>div').last.inner_text().startswith('하행 · 곡정 방면')
+        assert t.locator('.headings>div').first.inner_text().startswith('서호공원 방면')
+        assert t.locator('.headings>div').last.inner_text().startswith('곡정 방면')
     check_order()
     select('방면','경부선 · 서호공원 방면')
     check_order()
     select('방면','장호원선 · 곡정 방면')
-    assert t.locator('.headings>div').last.inner_text().startswith('하행 · 곡정 방면')
+    assert t.locator('.headings>div').last.inner_text().startswith('곡정 방면')
     assert not t.locator('.hour>div:first-child button').count()
     snap('terminal-table')
     select('방면','경부선 · 곡정 방면')
@@ -62,7 +62,7 @@ with sync_playwright() as p:
     pick('수원')
     click('전체 시간표 · 첫차 및 막차')
     assert t.locator('#soon').bounding_box()['y']<800
-    assert not t.locator('.stationBand').count()
+    assert not t.locator('.stationBand,.arrivals').count()
     snap('table')
     t.locator('#soon button').click()
     snap('trip-clock')
@@ -98,15 +98,23 @@ with sync_playwright() as p:
     pick('수원')
     click('지도')
     snap('panel')
-    assert t.locator('.stationBand span').all_text_contents()==['상행','하행']
+    assert t.locator('.panel .arrivals small').all_text_contents()==['서호공원 방면','곡정 방면']
+    assert t.locator('.panel .arrivals button').count()==4
+    t.locator('.panel .arrivals button').first.click()
+    t.locator('.tripStops').wait_for()
+    t.locator('.sheetTitle button').first.click()
+    assert not any(word in t.locator('.panel').inner_text() for word in ['상행','하행','선로 공유 구간'])
+    assert t.evaluate("Math.abs(document.querySelector('.panel').getBoundingClientRect().bottom-document.querySelector('nav').getBoundingClientRect().top)<1")
+    assert t.locator('.lineChoices span').all_text_contents()==['경부','성남화성','장호원']
     assert t.locator('.stationBand button').all_text_contents()==['‹ 서호공원','곡정 ›']
-    t.locator('.lineChoices').get_by_text('성남화성선').click()
+    t.locator('.lineChoices').get_by_role('button',name='성남화성선').click()
     assert t.locator('.stationBand button').all_text_contents()==['‹ 팔달문','고색 ›']
+    assert t.locator('.arrivals small').all_text_contents()==['팔달문 방면','고색 방면']
     t.locator('.stationBand button').last.click()
     assert t.locator('.stationBand b').inner_text()=='고색'
     t.locator('.stationBand button').first.click()
     assert t.locator('.stationBand b').inner_text()=='수원'
-    t.locator('.lineChoices').get_by_text('장호원선').click()
+    t.locator('.lineChoices').get_by_role('button',name='장호원선').click()
     assert t.locator('.stationBand button').all_text_contents()==['곡정 ›']
     snap('terminal-panel')
     click('역 상세')
@@ -206,6 +214,24 @@ with sync_playwright() as p:
     t.context.set_offline(False)
     t.wait_for_function('navigator.onLine')
     assert t.locator('aside').inner_text().strip()==''
+    for n,line in [('천안','경부선'),('서울','GTX-C'),('김포공항','신강서선')]:
+        click('홈')
+        click('역명 · 노선명 검색')
+        pick(n)
+        click('지도')
+        choices=t.locator('.lineChoices')
+        choices.get_by_role('button',name=line,exact=True).click()
+        if n=='서울':
+            assert choices.evaluate("e=>e.scrollWidth>e.clientWidth && e.scrollLeft>0")
+        if n=='김포공항':
+            assert choices.locator('[aria-pressed=true]').inner_text()=='신강서'
+        snap('map-'+n)
+        if n=='천안':
+            pair=t.locator('.neighbors').last
+            assert pair.text_content()=='쌍용 / 남천안 ›'
+            assert pair.evaluate("e=>e.scrollWidth<=e.clientWidth")
+            pair.get_by_text('남천안',exact=False).click()
+            assert t.locator('.stationBand b').inner_text()=='남천안'
     print(len(list(out.glob('*.png'))),'screens',errors)
     assert not errors
     b.close()

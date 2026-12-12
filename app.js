@@ -20,6 +20,15 @@ function nav(i) {
     .join("");
 }
 nav(0);
+const navBar = $("nav");
+function fitPanel() {
+  document.body.style.setProperty(
+    "--navHeight",
+    navBar.getBoundingClientRect().height + "px",
+  );
+}
+fitPanel();
+new ResizeObserver(fitPanel).observe(navBar);
 import {
   boardColumns,
   stationBoards,
@@ -618,7 +627,14 @@ function render() {
       $("#list").innerHTML = matches();
     };
   }
+  refreshPanelArrivals();
   if ($("canvas")) setupMap();
+  const activeSign = $(".lineChoices [aria-pressed=true]");
+  if (activeSign) {
+    const rail = activeSign.parentElement;
+    rail.scrollLeft =
+      activeSign.offsetLeft + (activeSign.offsetWidth - rail.clientWidth) / 2;
+  }
   $("#soon")?.scrollIntoView({ block: "center" });
 }
 async function load(f) {
@@ -814,9 +830,7 @@ function table() {
     l = lines[name],
     sides = boards.get(name);
   const adjacent = boardColumns(l, station, sides, dir);
-  const heading = (i) =>
-    (i ? "하행" : "상행") +
-    (adjacent[i] ? " · " + esc(adjacent[i]) + " 방면" : "");
+  const heading = (i) => (adjacent[i] ? esc(adjacent[i]) + " 방면" : "");
   const columns = adjacent.map((k) => sides.get(k) || []);
   const filtered = columns.map((col) =>
     col.filter((a) => !expressOnly || a.trip.cls),
@@ -827,34 +841,6 @@ function table() {
   const hours = [
     ...new Set(filtered.flat().map((a) => Math.floor(a.d / 60))),
   ].sort((a, b) => a - b);
-  const board = filtered
-    .map(
-      (col, i) =>
-        "<div><small>" +
-        heading(i) +
-        "</small>" +
-        (col
-          .filter((a) => a.d >= time)
-          .slice(0, 2)
-          .map((a) =>
-            btn(
-              gradeMark(a.trip) +
-                esc(a.trip.dest) +
-                " <em>" +
-                left(a.d) +
-                "</em>",
-              () => openTrain(a.trip, a.i),
-            ),
-          )
-          .join("") ||
-          (!adjacent[i]
-            ? "<p>—</p>"
-            : !col.length
-              ? "<p>해당 열차 없음</p>"
-              : "<p>운행 종료</p>")) +
-        "</div>",
-    )
-    .join("");
   function cell(a) {
     return (
       "<div " +
@@ -888,7 +874,7 @@ function table() {
     },
   )}</div>
 
- <div class="duo arrivals">${board}</div>
+
  <div class=filters>${select("방면", opts, group, (v) => {
    group = v;
    render();
@@ -959,76 +945,96 @@ function locate(n) {
   zoom = mapMode === "지리" ? 8 : 24;
   go(1);
 }
-function sharedInfo(n) {
-  const segments = [...diagramSegments(data.lines).values()].filter(
-    (e) => e.names.length > 1 && (e.a === n || e.b === n),
-  );
-  if (!segments.length) return "";
-  return (
-    '<details class="shared"><summary>선로 공유 구간 · ' +
-    segments.length +
-    "곳</summary>" +
-    segments
-      .map(
-        (e) =>
-          "<div><b>" +
-          esc(n) +
-          " – " +
-          esc(e.a === n ? e.b : e.a) +
-          "</b>" +
-          e.names.map(tag).join(" ") +
-          "</div>",
-      )
-      .join("") +
-    "</details>"
-  );
+// 노선 표지에서만 접미사를 줄이고, 접근성 이름과 내부 키는 원문을 유지한다.
+function lineSign(k, active) {
+  const color = lines[k].color;
+  const label = k.endsWith("호선") ? k : k.replace(/선$/, "");
+  return `<button data-act="${bind(() => {
+    bandLine = k;
+    if (focus) focus = k;
+    render();
+  })}" aria-label="${esc(k)}" aria-pressed="${active}" style="--rail:${color};--railText:${contrast(color)}"><span>${esc(label)}</span></button>`;
 }
 let bandLine = "";
+// 지도 전체를 다시 그리지 않고 선택한 노선의 도착 정보만 갱신한다.
+function refreshPanelArrivals() {
+  const board = $(".panel .arrivals");
+  if (!board) return;
+  if (!db) {
+    board.textContent = "시간표 조회 중…";
+    return;
+  }
+  const name = board.dataset.line;
+  const sides = boardsAt(selected).get(name);
+  if (!sides) {
+    board.textContent = "시간표 미제공";
+    return;
+  }
+  const time = now();
+  const entries = [];
+  board.innerHTML = stationNeighbors(lines[name], selected)
+    .map((names) => {
+      const dirs = names.filter((n) => sides.has(n));
+      if (!dirs.length) return "<div></div>";
+      const list = dirs
+        .flatMap((n) => sides.get(n))
+        .filter((x) => x.d >= time)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 2);
+      const rows = list
+        .map((a) => {
+          const wait = a.trip.s[a.i].a - time;
+          const label = wait <= 0 ? "정차 중" : Math.ceil(wait) + "분 후";
+          entries.push(a);
+          return `<button>${gradeMark(a.trip)}${esc(a.trip.dest)} <em>${label}</em></button>`;
+        })
+        .join("");
+      return `<div><small>${dirs.map(esc).join(" / ")} 방면</small>${rows || "<p>운행 종료</p>"}</div>`;
+    })
+    .join("");
+  board.querySelectorAll("button").forEach((button, i) => {
+    const a = entries[i];
+    button.onclick = () => openTrain(a.trip, a.i);
+  });
+}
 function stationPanel(n) {
   const choices = stations[n].lines.filter(
     (k) => region === "전체" || lines[k].region === region,
   );
   const name = [bandLine, focus, ...choices].find((l) => choices.includes(l));
   const l = lines[name];
-  const nav = stationNeighbors(l, n).map(
-    (neighbors, i) =>
-      "<div>" +
-      (neighbors.length ? "<span>" + (i ? "하행" : "상행") + "</span>" : "") +
-      neighbors
-        .map((k) =>
-          btn(i ? esc(k) + " ›" : "‹ " + esc(k), () => {
+  const nav = stationNeighbors(l, n).map((neighbors, i) => {
+    const links = neighbors
+      .map((k, j) =>
+        btn(
+          (!i && !j ? "‹ " : "") +
+            esc(k) +
+            (i && j === neighbors.length - 1 ? " ›" : ""),
+          () => {
             selected = k;
             bandLine = name;
             dx = dy = 0;
             render();
-          }),
-        )
-        .join("") +
-      "</div>",
-  );
-  const tabs = choices
-    .map((k) =>
-      btn(
-        tag(k),
-        () => {
-          bandLine = k;
-          if (focus) focus = k;
-          render();
-        },
-        k === name ? "chosenLine" : "",
-      ),
-    )
-    .join("");
+          },
+        ),
+      )
+      .join('<span aria-hidden="true"> / </span>');
+    return '<div class="neighbors">' + links + "</div>";
+  });
+  const tabs = choices.map((k) => lineSign(k, k === name)).join("");
   return `<section class=panel aria-label="선택한 역">
- <div class=panelHead><div class=lineChoices>${tabs}</div>${btn("닫기", () => {
-   selected = "";
-   bandLine = "";
-   render();
- })}</div>
- <div class=stationBand style="--rail:${l.color};--railText:${contrast(l.color)}">${nav[0]}<b>${esc(n)}</b>${nav[1]}</div>
+ <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div>${btn(
+   "닫기",
+   () => {
+     selected = "";
+     bandLine = "";
+     render();
+   },
+ )}</div>
  <div class=panelActions>${btn("역 상세", () => openStation(n, name), "chip")}${btn("출발", () => setStop("출발", n))}${btn("경유", () => setStop("경유", n))}${btn("도착", () => setStop("도착", n))}</div>
- ${sharedInfo(n)}
  ${mapMode === "지리" ? "<small>" + (matchedStop(n) ? "인게임 정차 순서와 역 ID 확인" : "역 DB 좌표 · 계통 대조 미확인") + "</small>" : ""}
+ <div class=stationBand style="--rail:${l.color};--railText:${contrast(l.color)}">${nav[0]}<b>${esc(n)}</b>${nav[1]}</div>
+ <div class="duo arrivals" data-line="${esc(name)}" aria-label="방면별 다음 열차"></div>
  </section>`;
 }
 function mapPage() {
@@ -2396,6 +2402,7 @@ setInterval(() => {
     render();
     scrollTo(0, y);
   }
+  if (page === 1 && selected) refreshPanelArrivals();
   if (page === 1 && showLive) $("canvas")?.refresh();
   if (
     page === "안내" ||

@@ -222,14 +222,6 @@ summary {
 .bar i {
   border-radius: 8px;
 }
-.panel {
-  position: sticky;
-  bottom: 88px;
-  background: var(--paper);
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-}
 canvas {
   width: 100%;
   height: 52dvh;
@@ -355,20 +347,24 @@ body:is([data-view="열차"], [data-view="시간표"], [data-view="1"]) main {
   display: block;
 }
 .arrivals {
-  padding: 12px 0;
+  --cols: 2;
+  padding: 10px 0;
+  border: 0;
 }
 .arrivals > div {
   padding: 0 12px;
 }
 .arrivals button {
+  width: 100%;
   display: block;
-  min-height: 32px;
+  min-height: 38px;
   padding: 3px 0;
   font-weight: 400;
   text-align: left;
   font-size: 0.95rem;
 }
 .arrivals em {
+  white-space: nowrap;
   color: var(--blue);
 }
 .filters {
@@ -658,12 +654,6 @@ body[data-view="1"] main > small {
 }
 body[data-view="1"] main > .row {
   justify-content: center;
-}
-body[data-view="1"] .panel {
-  position: fixed;
-  bottom: calc(78px + env(safe-area-inset-bottom));
-  width: min(100%, 780px);
-  box-shadow: 0 -4px 18px #16253a1c;
 }
 .sr {
   position: absolute;
@@ -1124,11 +1114,6 @@ body[data-view="1"] main > .row button {
   padding: 8px 14px;
   border-radius: 24px;
   min-height: 42px;
-}
-body[data-view="1"] .panel {
-  border-radius: 22px;
-  padding: 16px;
-  box-shadow: 0 -4px 32px #111d451c;
 }
 body[data-view="2"] .box {
   padding: 16px;
@@ -1749,25 +1734,6 @@ body[data-view="안내"] .mast .tag {
   color: #132454;
   font-size: 0.88rem;
 }
-.panel .row {
-  flex-wrap: wrap;
-}
-.panel .shared {
-  margin-top: 10px;
-  border-top: 1px solid var(--line);
-  font-size: 0.88rem;
-}
-.shared summary {
-  color: var(--blue);
-}
-.shared[open] {
-  max-height: 24dvh;
-  overflow: auto;
-}
-.shared b {
-  display: block;
-  margin: 6px 0;
-}
 /* 역별 도착 정보 */
 .lineBoard {
   background: var(--paper);
@@ -1859,13 +1825,20 @@ body[data-view="안내"] .mast .tag {
   color: var(--alert);
 }
 body[data-view="1"] .panel {
-  padding: 8px 12px 12px;
-  max-height: 55dvh;
+  position: fixed;
+  width: min(100%, 780px);
+  background: var(--paper);
+  box-shadow: 0 -4px 32px #111d451c;
+  bottom: var(--navHeight);
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  padding: 6px 0 0;
+  max-height: calc(85dvh - var(--navHeight));
   overflow: auto;
 }
 .panelHead {
-  justify-content: space-between;
-  gap: 6px;
+  padding: 0 8px 0 0;
+  gap: 4px;
 }
 .panelHead > button {
   flex: none;
@@ -1873,30 +1846,93 @@ body[data-view="1"] .panel {
   color: var(--muted);
 }
 .lineChoices {
-  flex-wrap: wrap;
-  gap: 0 4px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  gap: 10px;
+  padding: 4px 16px;
+  scrollbar-width: none;
+}
+.lineChoices::-webkit-scrollbar {
+  display: none;
 }
 .lineChoices button {
-  padding: 2px;
-  min-height: 42px;
+  flex: none;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 24px;
 }
-.lineChoices .chosenLine .tag {
-  outline: 2px solid var(--blue);
-  outline-offset: 1px;
+.lineChoices button span {
+  display: block;
+  background: var(--rail);
+  color: var(--railText);
+  border-radius: 24px;
+  padding: 6px 14px;
+  min-width: 54px;
+  font-size: 0.9rem;
+  letter-spacing: -0.025em;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.lineChoices [aria-pressed="true"] span {
+  outline: 2px solid var(--rail);
+  outline-offset: 2px;
 }
 .panel .stationBand {
-  margin: 4px -12px 10px;
-  padding: 6px;
-  grid-template-columns: 1fr 1.3fr 1fr;
+  margin: 8px 0 0;
+  padding: 8px;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) minmax(24%, auto) minmax(0, 1fr);
   border: 0;
 }
-.stationBand button {
-  width: 100%;
+.panel .stationBand:has(.neighbors button + span) {
+  grid-template-columns: minmax(0, 1fr) 23% minmax(0, 1fr);
 }
 .stationBand b {
-  font-size: 1.08rem;
+  font-size: 1.05rem;
+  padding: 7px 10px;
+}
+.neighbors {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  justify-content: safe center;
+  scrollbar-width: none;
+}
+.neighbors button {
+  flex: none;
+  min-height: 44px;
+  font-size: 0.89rem;
+  padding: 4px;
+}
+.neighbors span {
+  opacity: 0.82;
+}
+.panel > small {
+  display: block;
+  padding: 4px 14px;
+}
+@media (max-width: 360px) {
+  .neighbors button {
+    font-size: 0.81rem;
+    padding: 2px;
+  }
+  .panel .stationBand {
+    gap: 3px;
+    padding: 6px 4px;
+  }
+  .stationBand b {
+    font-size: 0.95rem;
+    padding: 6px;
+  }
 }
 .panelActions {
+  padding: 0 12px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
@@ -1955,17 +1991,29 @@ body[data-view="1"] .panel {
 .side + .side {
   border-top: 1px solid var(--line);
 }
-.stationBand span {
-  display: block;
-  font-size: 0.73rem;
-  font-weight: 500;
-  padding-top: 2px;
-}
-.stationBand button {
-  min-height: 40px;
-  padding-top: 0;
-}
 .schedule .headings > div {
   font-size: 0.9rem;
   padding-inline: 4px;
+}
+
+.arrivals small {
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+.arrivals > div:empty {
+  border: 0;
+}
+.arrivals > div:empty + div {
+  border: 0;
+}
+.arrivals p {
+  font-size: 0.88rem;
+}
+@media (max-width: 360px) {
+  .arrivals > div {
+    padding-inline: 8px;
+  }
+  .arrivals button {
+    font-size: 0.88rem;
+  }
 }
