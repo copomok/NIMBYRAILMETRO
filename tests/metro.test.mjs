@@ -291,3 +291,31 @@ test("정밀 선로와 역 좌표의 저장본 일치", () => {
         path.every((p) => p.length === 2 && p.every(Number.isFinite)),
     );
 });
+
+import { diagramSegments, diagramCurve, segmentKey } from "../geometry.mjs";
+test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선을 분리한다", () => {
+  const edges = diagramSegments(data.lines);
+  assert.deepEqual(
+    edges.get(segmentKey("서울", "종로1가")).names.slice().sort(),
+    ["경부선", "구인선", "신노원선"].sort(),
+  );
+  assert.deepEqual(
+    edges.get(segmentKey("죽산", "동아방송대")).names.slice().sort(),
+    ["장호원선", "평택안성선"].sort(),
+  );
+  for (const l of data.lines)
+    for (const r of l.routes)
+      r.stations.slice(1).forEach((b, i) => {
+        const a = r.stations[i];
+        if (a !== b)
+          assert.ok(edges.get(segmentKey(b, a)).names.includes(l.name));
+      });
+  for (const e of edges.values()) {
+    assert.equal(e.names.length, new Set(e.names).size);
+    const paths = e.names.map((_, i) =>
+      diagramCurve(e, (n) => data.layout[n], i),
+    );
+    assert.ok(paths.flat(2).every(Number.isFinite));
+    assert.equal(new Set(paths.map((p) => String(p[0]))).size, e.names.length);
+  }
+});

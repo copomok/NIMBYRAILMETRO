@@ -1778,3 +1778,22 @@ body[data-view="안내"] .mast .tag {
   color: #132454;
   font-size: 0.88rem;
 }
+.panel .row {
+  flex-wrap: wrap;
+}
+.panel .shared {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem;
+}
+.shared summary {
+  color: var(--blue);
+}
+.shared[open] {
+  max-height: 24dvh;
+  overflow: auto;
+}
+.shared b {
+  display: block;
+  margin: 6px 0;
+}

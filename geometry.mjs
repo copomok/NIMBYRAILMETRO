@@ -97,3 +97,57 @@ export function blockedDuring(line, trip, windows, day = 0) {
     return false;
   });
 }
+
+// 같은 역 쌍은 방향과 계통에 관계없이 한 번만 배치한다.
+// 최초 계통의 진행 순서를 보존해 연속 구간에서 좌우가 뒤집히지 않게 한다.
+export function segmentKey(a, b) {
+  return JSON.stringify(a < b ? [a, b] : [b, a]);
+}
+export function diagramSegments(lines) {
+  const edges = new Map();
+  for (const line of lines)
+    for (const { stations: s } of line.routes) {
+      const loop = s[0] === s.at(-1);
+      for (let i = 1; i < s.length; i++) {
+        const a = s[i - 1],
+          b = s[i];
+        if (a === b) continue;
+        const key = segmentKey(a, b);
+        if (!edges.has(key))
+          edges.set(key, {
+            a,
+            b,
+            prev: i > 1 ? s[i - 2] : loop ? s.at(-2) : null,
+            next: s[i + 1] ?? (loop ? s[1] : null),
+            names: [],
+          });
+        const names = edges.get(key).names;
+        if (!names.includes(line.name)) names.push(line.name);
+      }
+    }
+  return edges;
+}
+
+// 양 끝에서 인접 구간의 방향을 평균하고 급격한 회차에서 제어점 길이를 제한한다.
+export function diagramCurve(edge, xy, offset) {
+  const { a, b, prev, next } = edge,
+    A = xy(a),
+    B = xy(b);
+  const unit = (p, q) => {
+    const x = q[0] - p[0],
+      y = q[1] - p[1],
+      d = Math.hypot(x, y) || 1;
+    return [x / d, y / d];
+  };
+  const dir = unit(A, B),
+    len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  function end(p, neighbor, sign) {
+    const v = neighbor ? unit(xy(neighbor), p) : [0, 0];
+    const t = unit([0, 0], [dir[0] + sign * v[0], dir[1] + sign * v[1]]);
+    const [x, y] = t[0] * dir[0] + t[1] * dir[1] > 0.68 ? t : dir;
+    const start = [p[0] - offset * y, p[1] + offset * x];
+    const h = sign * len * 0.34;
+    return [start, [start[0] + x * h, start[1] + y * h]];
+  }
+  return [...end(A, prev, 1), ...end(B, next, -1).reverse()];
+}
