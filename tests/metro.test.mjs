@@ -1,0 +1,197 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  index,
+  clock,
+  service,
+  initials,
+  position,
+  platform,
+} from "../core.mjs";
+import { routes } from "../route.mjs";
+import { affected, sections } from "../geometry.mjs";
+import data from "../network.json" with { type: "json" };
+import raw from "../services.json" with { type: "json" };
+const db = index(raw.schedule);
+const source = {
+  L: {
+    s: ["A", "C", "B"],
+    t: [[1430, 1430, 0, 10, 10, 2, 30, 30, 1, 35, 35, 1, 50, 50, 2, 60, 60, 0]],
+  },
+};
+const sample = index(source);
+test("모든 노선의 정차역·좌표·시간·지도 키", () => {
+  assert.equal(data.version, raw.version);
+  assert.equal(data.lines.length, Object.keys(raw.schedule).length);
+  assert.equal(db.byStation.size, Object.keys(data.stations).length);
+  for (const l of data.lines) {
+    const names = new Set(l.routes.flatMap((r) => r.stations));
+    for (const t of db.byLine.get(l.name)) {
+      for (const [i, p] of t.s.entries()) {
+        assert.ok(
+          names.has(p.n) && data.stations[p.n].xy.every(Number.isFinite),
+        );
+        assert.ok(p.d >= p.a && (!i || t.s[i - 1].d <= p.a));
+      }
+    }
+  }
+});
+test("동명이역과 초성", () => {
+  assert.notDeepEqual(data.stations["월곶(김포)"].xy, data.stations.월곶.xy);
+  assert.equal(initials("서울"), "ㅅㅇ");
+});
+test("방면별 승강장", () => {
+  assert.equal(platform(data.platforms, "경부선", "서울", "한강로"), "19");
+  assert.equal(platform(data.platforms, "경부선", "서울", "종로1가"), "20");
+});
+test("경부선 급행 개정과 심야 시발 정책", () => {
+  const t = db.byLine.get("경부선").filter((t) => t.cls === 1);
+  assert.ok(t.length > 0 && t.every((t) => t.s[0].d < 1200));
+  assert.ok(t.some((t) => t.dest === "수원" && t.s[0].n === "양주"));
+  const special = index({ L: { ...source.L, c: [2] } });
+  assert.ok(
+    special.trips.length === 2 && special.trips.every((t) => t.cls === 2),
+  );
+});
+test("23시 출발 00시 환승 및 회차 전후", () => {
+  const [a, b] = sample.trips;
+  assert.deepEqual(
+    a.s.map((p) => p.d),
+    [1190, 1210, 1230],
+  );
+  assert.equal(clock(a.s[2].a), "00:30");
+  assert.equal(position(a, 1236), null);
+  assert.equal(position(b, 1236).next, "B");
+  assert.equal(sample.byStation.get("C").length, 1);
+  assert.equal(sample.byStation.get("C")[0].trip, b);
+  assert.equal(
+    routes(sample.trips, { from: "B", to: "C", time: 1200 })[0][0].a,
+    1230,
+  );
+});
+test("A-B-A 단일 회차점", () => {
+  const { trips } = index({
+    L: { s: ["A", "B"], t: [[300, 300, 0, 310, 311, 1, 320, 320, 0]] },
+  });
+  assert.equal(trips.length, 2);
+  assert.equal(position(trips[0], 71), null);
+});
+test("03:59 경계와 지연된 전날 열차", () => {
+  assert.equal(service(239), 1439);
+  assert.equal(service(240), 0);
+  const { trips } = index(
+    { L: { s: ["A", "B"], t: [[230, 230, 0, 239, 239, 1]] } },
+    { "L/0/0": { delay: 5 } },
+  );
+  assert.ok(trips.some((t) => position(t, 2)));
+  assert.ok(trips.some((t) => position(t, 1439)));
+});
+test("심야 환승과 막차·지연·취소·차단", () => {
+  const net = { ...source, M: { s: ["C", "D"], t: [[35, 35, 0, 50, 50, 1]] } };
+  const q = { from: "A", to: "D", via: "B", time: 1180, walk: 5 };
+  const { trips } = index(net);
+  assert.equal(routes(trips, q)[0].length, 2);
+  assert.equal(
+    routes(trips, { ...q, reverse: true, time: Infinity })[0][0].d,
+    1190,
+  );
+  assert.deepEqual(routes(trips, { ...q, walk: 6 }), []);
+  assert.deepEqual(routes(trips, { ...q, closed: [["B", "C"]] }), []);
+  assert.deepEqual(routes(index(net, { "L/0/0": { delay: 1 } }).trips, q), []);
+  assert.deepEqual(
+    routes(index(net, { "M/0/0": { cancelled: true } }).trips, q),
+    [],
+  );
+  assert.deepEqual(routes(trips, { ...q, time: 1300 }), []);
+  assert.equal(routes(trips, { ...q, time: 1440, day: 1 })[0][0].d, 2630);
+});
+test("급행 통과역, 지선, 우회 금지", () => {
+  const l = {
+    routes: [{ stations: ["A", "B", "C"] }, { stations: ["B", "D"] }],
+  };
+  assert.deepEqual(sections(l, ["A", "C"]), ["A", "B", "C"]);
+  assert.deepEqual(sections(l, ["A", "D"]), []);
+  assert.ok(affected(l, { s: [{ n: "A" }, { n: "C" }] }, [["B", "C"]]));
+});
+test("순환선과 분기 노선의 실제 열차", () => {
+  const t = db.byLine.get("수원외곽순환선").find((t) => t.dest === t.s[0].n);
+  assert.ok(t && position(t, t.s[1].d));
+  const l = data.lines.find((l) => l.routes.length > 1);
+  const b = l.routes[1].stations;
+  assert.ok(
+    db.byLine.get(l.name).some((t) => t.s.some((p) => b.includes(p.n))),
+  );
+});
+test("서울 수원 직통과 환승 연결", () => {
+  const a = routes(db.trips, { from: "서울", to: "수원", time: 240 });
+  assert.ok(a.some((p) => p.length === 1));
+  for (const p of a)
+    for (let i = 1; i < p.length; i++) assert.ok(p[i].d >= p[i - 1].a + 5);
+});
+test("더 늦게 도착해도 연결 가능한 첫 출발편을 찾는다", () => {
+  const { trips } = index({
+    L: {
+      s: ["A", "B"],
+      t: [
+        [300, 300, 0, 360, 360, 1],
+        [310, 310, 0, 320, 320, 1],
+      ],
+    },
+  });
+  assert.equal(routes(trips, { from: "A", to: "B", mode: "첫차" })[0][0].d, 60);
+  assert.equal(routes(trips, { from: "A", to: "B" })[0][0].d, 70);
+});
+test("03:59 도착 열차에서 다음 영업일 04:05 출발 열차로 환승", () => {
+  const net = {
+    L: { s: ["A", "B"], t: [[230, 230, 0, 239, 239, 1]] },
+    M: { s: ["B", "C"], t: [[245, 245, 0, 251, 251, 1]] },
+  };
+  const { trips } = index(net);
+  const q = { from: "A", to: "C", time: 1429, walk: 5, adjacent: true };
+  const [out] = routes(trips, q);
+  assert.deepEqual(
+    out.map((l) => [l.day, l.d, l.a]),
+    [
+      [0, 1430, 1439],
+      [1, 1445, 1451],
+    ],
+  );
+  const [back] = routes(trips, { ...q, reverse: true, time: 11 });
+  assert.deepEqual(
+    back.map((l) => l.day),
+    [-1, 0],
+  );
+  assert.equal(clock(back[0].d), "03:50");
+  assert.deepEqual(routes(trips, { ...q, walk: 7 }), []);
+});
+import { restrictions } from "../geometry.mjs";
+test("공식 적용 구간의 유효 시간과 미승인 초안 분리", () => {
+  const event = {
+    status: "operational",
+    between: ["회덕", "대전"],
+    from: "2026-12-05T18:20:00+09:00",
+    to: "2026-12-06T11:00:00+09:00",
+  };
+  assert.equal(
+    restrictions([event], data.lines, Date.parse(event.from)).length,
+    1,
+  );
+  assert.deepEqual(restrictions([event], data.lines, Date.parse(event.to)), []);
+  assert.deepEqual(
+    restrictions(
+      [{ ...event, status: "record" }],
+      data.lines,
+      Date.parse(event.from),
+    ),
+    [],
+  );
+  const l = data.lines.find((l) => l.name === "충청선");
+  const testPath = (names) =>
+    affected(l, { s: names.map((n) => ({ n })) }, [event.between]);
+  assert.equal(testPath(["신탄진", "판암"]), true);
+  assert.equal(testPath(["신탄진", "회덕", "서대전"]), false);
+});
+test("역 통계는 원본에 있는 경우에만 노출", () => {
+  assert.equal(data.stations.서울.pax, 100);
+  assert.ok(Object.values(data.stations).some((s) => s.pax === undefined));
+});

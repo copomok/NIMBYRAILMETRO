@@ -1,0 +1,1985 @@
+const $ = (s) => document.querySelector(s),
+  main = $("main");
+const tabs = ["홈", "노선도", "경로 검색", "열차 위치", "더보기"];
+const paths = [
+  "M3 10L12 3 21 10V21H15V14H9V21H3Z",
+  "M3 5L9 3 15 6 21 3V19L15 22 9 19 3 21ZM9 3V19M15 6V22",
+  "M6 7a2 2 0 1 0 0-4 2 2 0 1 0 0 4M6 7H17Q23 12 17 13H6Q1 14 5 19H16M18 21a2 2 0 1 0 0-4 2 2 0 1 0 0 4",
+  "M5 16V6Q5 3 9 3H15Q19 3 19 6V16Q19 18 16 18H8Q5 18 5 16ZM5 11H19M8 14H9M15 14H16M8 18L5 21M16 18L19 21",
+  "M4 6H20M4 12H20M4 18H20",
+  "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15L21 21",
+];
+const icon = (i) =>
+  `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[i]}"/></svg>`;
+function nav(i) {
+  $("nav").innerHTML = tabs
+    .map(
+      (x, k) =>
+        `<button data-tab="${k}" class="${i === k ? "on" : ""}">${icon(k)}${x}</button>`,
+    )
+    .join("");
+}
+nav(0);
+import { restrictions, affected, sections } from "./geometry.mjs";
+import {
+  service,
+  clock,
+  initials,
+  index,
+  position,
+  platform,
+} from "./core.mjs";
+const saveKey = "nimbirail.metro.v1";
+let prefs = {
+  fav: [],
+  recent: [],
+  history: [],
+  walk: 5,
+  theme: "시스템",
+  size: "기본",
+  mode: "최소시간",
+  map: "노선도",
+};
+try {
+  Object.assign(prefs, JSON.parse(localStorage.getItem(saveKey)));
+} catch {}
+const save = () => {
+  try {
+    localStorage.setItem(saveKey, JSON.stringify(prefs));
+  } catch {
+    alert("기기에 저장할 수 없습니다.");
+  }
+};
+const system = matchMedia("(prefers-color-scheme:dark)");
+function theme() {
+  document.documentElement.dataset.theme =
+    prefs.theme === "시스템"
+      ? system.matches
+        ? "다크"
+        : "라이트"
+      : prefs.theme;
+  document.documentElement.style.fontSize = prefs.size === "크게" ? "120%" : "";
+}
+theme();
+system.onchange = theme;
+const esc = (x) =>
+  String(x ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+const row = (x) => `<div class="row">${x}</div>`,
+  box = (x) => `<section class="box">${x}</section>`;
+let actions = [];
+function bind(f) {
+  return actions.push(f) - 1;
+}
+const btn = (x, f, c = "") =>
+  `<button data-act="${bind(f)}" class="${c}">${x}</button>`;
+const select = (label, list, v, f) =>
+  `<label>${label} <select aria-label="${label}" data-change="${bind(f)}">${list.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
+document.onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.tab) go(+b.dataset.tab);
+  else actions[b.dataset.act]?.();
+  persistRide();
+};
+document.onchange = (e) => actions[e.target.dataset.change]?.(e.target.value);
+const minutes = () => {
+  let d = new Date();
+  return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+};
+const now = () => service(minutes()),
+  left = (t) => (t < now() ? "출발함" : Math.ceil(t - now()) + "분 후");
+let data,
+  db,
+  lines,
+  stations,
+  names,
+  keys,
+  page = 0,
+  tab = 0,
+  station,
+  line,
+  query = "",
+  target = "",
+  from = "",
+  to = "",
+  via = "",
+  mode = prefs.mode,
+  when = "",
+  arrive = "출발",
+  results = [],
+  chosen,
+  train,
+  group = "",
+  guide,
+  tracking,
+  region = "전체",
+  focus = "",
+  mapMode = prefs.map,
+  showLive = false,
+  highlight = false;
+const tag = (n) =>
+  `<span class="tag" style="--c:${lines[n]?.color}">${esc(n)}</span>`;
+const tags = (n) => stations[n].lines.map(tag).join(" ");
+function go(p) {
+  if (typeof p === "number") tab = p;
+  page = p;
+  scrollTo(0, 0);
+  render();
+}
+function recent(n) {
+  prefs.recent = [n, ...prefs.recent.filter((x) => x !== n)].slice(0, 16);
+  save();
+}
+function openStation(n) {
+  station = n;
+  group = "";
+  expressOnly = false;
+  recent(n);
+  go("역");
+}
+function search(t = "") {
+  target = t;
+  query = "";
+  go("검색");
+  $("#q").focus();
+}
+const pick = (n) => {
+  if (!target) return openStation(n);
+  recent(n);
+  if (target === "기준역") {
+    prefs.near = n;
+    save();
+    go("근처");
+    return;
+  }
+  setStop(target, n);
+};
+function setStop(t, n) {
+  requestId++;
+  pending = false;
+  message = "";
+  if (t === "출발") from = n;
+  else if (t === "도착") to = n;
+  else via = n;
+  results = [];
+  go(2);
+}
+function star(key) {
+  const on = prefs.fav.includes(key);
+  return btn(
+    on ? "★ 저장됨" : "☆ 저장",
+    () => {
+      prefs.fav = on ? prefs.fav.filter((x) => x !== key) : [...prefs.fav, key];
+      save();
+      render();
+    },
+    "on",
+  );
+}
+function stationRow(n) {
+  return btn(
+    `<b>${esc(n)}</b> <small>${[...new Set(stations[n].lines.map((l) => lines[l].region))].join(" · ")}</small><br>${tags(n)}`,
+    () => pick(n),
+    "item wide",
+  );
+}
+function matches() {
+  const q = query.trim().toLowerCase();
+  const found = keys
+    .filter((k) => k.text.includes(q) || k.init.includes(q))
+    .sort((a, b) => score(b) - score(a));
+  function score(k) {
+    return (
+      +(k.text === q) * 10 +
+      Number(prefs.fav.includes(k.key)) * 5 +
+      Number(k.init === q) * 3 +
+      Number(k.text.startsWith(q)) * 2 +
+      Number(prefs.recent.includes(k.n))
+    );
+  }
+  return (
+    found
+      .slice(0, 60)
+      .map((k) =>
+        k.line
+          ? btn(tag(k.n) + " 노선 보기", () => viewLine(k.n), "wide item")
+          : stationRow(k.n),
+      )
+      .join("") || "<p>검색 결과가 없습니다. 역명이나 초성을 확인해 주세요.</p>"
+  );
+}
+function viewLine(n) {
+  line = n;
+  go(3);
+}
+function find() {
+  return `<h1>${target || "통합"} 검색</h1><input type=search id=q placeholder="역명, 초성 또는 노선명" aria-label="검색어" value="${esc(query)}"><div id=list>${matches()}</div>`;
+}
+function nearby() {
+  const n = prefs.near,
+    s = stations[n];
+  if (!s)
+    return box(
+      "가상 철도에서 가까운 역을 찾을 기준역을 선택하세요." +
+        btn("기준역 설정", () => search("기준역"), "primary wide"),
+    );
+  const [x, y] = s.xy;
+  return (
+    `<h1>${esc(n)} 주변</h1>` +
+    btn("기준역 변경", () => search("기준역"), "chip") +
+    names
+      .filter((k) => k !== n && stations[k].xy)
+      .map((k) => {
+        const [a, b] = stations[k].xy;
+        return [
+          k,
+          111.2 * Math.hypot((a - x) * Math.cos((y * Math.PI) / 180), b - y),
+        ];
+      })
+      .sort((a, b) => a[1] - b[1])
+      .slice(0, 10)
+      .map(([k, d]) =>
+        btn(
+          esc(k) + " · 직선 약 " + d.toFixed(1) + " km " + tags(k),
+          () => openStation(k),
+          "item wide",
+        ),
+      )
+      .join("")
+  );
+}
+function favorites(edit = false) {
+  return (
+    prefs.fav
+      .map((key, i) => {
+        const [type, n, l, next] = key.split("|");
+        let label = esc(n),
+          f = () => openStation(n);
+        if (type === "경로") {
+          label += " → " + esc(l) + (next ? " · " + esc(next) + " 경유" : "");
+          f = () => {
+            from = n;
+            to = l;
+            via = next || "";
+            when = "";
+            arrive = "출발";
+            run();
+          };
+        } else if (type === "노선") {
+          label = tag(n);
+          f = () => viewLine(n);
+        } else if (!stations[n]) return "";
+        else if (l) {
+          const a = db?.byStation
+            .get(n)
+            ?.find((x) => x.trip.line === l && x.next === next && x.d >= now());
+          label +=
+            tag(l) +
+            esc(next) +
+            " 방면<br><strong>" +
+            (a
+              ? esc(a.trip.dest) + "행 " + left(a.d)
+              : db
+                ? "운행 종료"
+                : "조회 중") +
+            "</strong>";
+        }
+        return row(
+          btn(label, f, "grow item") +
+            (edit
+              ? (i
+                  ? btn("위로", () => {
+                      prefs.fav.splice(i, 1);
+                      prefs.fav.splice(i - 1, 0, key);
+                      save();
+                      render();
+                    })
+                  : "") + star(key)
+              : ""),
+        );
+      })
+      .join("") || "<p>역과 방면, 노선 또는 경로에서 ☆ 저장을 누르세요.</p>"
+  );
+}
+function history() {
+  return prefs.recent
+    .filter((n) => stations[n])
+    .map((n) =>
+      row(
+        btn(esc(n) + tags(n), () => openStation(n), "grow item") +
+          btn("삭제", () => {
+            prefs.recent = prefs.recent.filter((x) => x !== n);
+            save();
+            render();
+          }),
+      ),
+    )
+    .join("");
+}
+function snapshot() {
+  if (!db) return "<p>운행 정보 조회 중…</p>";
+  const time = now();
+  const list = data.lines
+    .map((l) => [
+      l.name,
+      db.byLine.get(l.name)?.filter((t) => position(t, time)).length || 0,
+    ])
+    .sort((a, b) => b[1] - a[1]);
+  return (
+    row("<h2>지금 운행 중</h2>" + btn("전체 노선 ›", () => go(3), "end on")) +
+    box(
+      row(
+        "<strong class=num>" +
+          list.reduce((a, b) => a + b[1], 0) +
+          "편</strong><small> · 시간표 기준</small>",
+      ) +
+        list
+          .filter((x) => x[1])
+          .slice(0, 3)
+          .map(([n, c]) =>
+            btn(
+              row(tag(n) + "<span class=end>" + c + "편 ›</span>"),
+              () => viewLine(n),
+              "wide item",
+            ),
+          )
+          .join(""),
+    )
+  );
+}
+let activeEvents = [],
+  schedule;
+function updateRestrictions() {
+  const current = restrictions(data.events || [], data.lines);
+  if (
+    current.map((e) => e.id).join() === activeEvents.map((e) => e.id).join() &&
+    db
+  )
+    return;
+  activeEvents = current;
+  const closed = current.map((e) => e.between);
+  const next = index(schedule);
+  if (closed.length) {
+    const excluded = new Set(
+      next.trips.filter((t) => affected(lines[t.line], t, closed)),
+    );
+    next.trips = next.trips.filter((t) => !excluded.has(t));
+    for (const [n, list] of next.byLine)
+      next.byLine.set(
+        n,
+        list.filter((t) => !excluded.has(t)),
+      );
+    for (const [n, list] of next.byStation)
+      next.byStation.set(
+        n,
+        list.filter((a) => !excluded.has(a.trip)),
+      );
+  }
+  if (db) {
+    results = [];
+    chosen = null;
+    highlight = false;
+    requestId++;
+    pending = false;
+    notify(
+      closed.length
+        ? "운행 제한이 변경됐습니다. 경로를 다시 확인하세요."
+        : "차단 종료 · 경로를 다시 확인하세요.",
+    );
+  }
+  db = next;
+}
+function disruption() {
+  if (!activeEvents.length) return "";
+  return (
+    "<div class=disruption>" +
+    activeEvents
+      .map(
+        (e) =>
+          esc(e.between.join("–")) + " 구간 차단 · 해당 구간 통과편 추천 제외",
+      )
+      .join("<br>") +
+    btn("대체 경로 검색", () => {
+      if (guide) {
+        from = guide.path[guide.i].stops[0].n;
+        to = guide.path.at(-1).stops.at(-1).n;
+        via = when = "";
+      }
+      results = [];
+      go(2);
+    }) +
+    "</div>"
+  );
+}
+function home() {
+  return (
+    btn(icon(5) + "역명 · 노선명 검색", () => search(), "search wide") +
+    box(
+      row(
+        btn(esc(from) || "출발역", () => search("출발"), "grow") +
+          "→" +
+          btn(esc(to) || "도착역", () => search("도착"), "grow") +
+          btn("길찾기", () => go(2), "primary"),
+      ),
+    ) +
+    (guide
+      ? btn("탑승 안내로 돌아가기", () => go("안내"), "primary wide")
+      : "") +
+    row("<h2>즐겨찾기</h2>" + btn("관리", () => go("관리"), "end on")) +
+    favorites() +
+    box(
+      row(
+        btn(
+          "가까운 역 · " + esc(prefs.near || "기준역 설정"),
+          () => go("근처"),
+          "grow item",
+        ) + btn("운행 공지 ›", () => go("공지"), "on"),
+      ),
+    ) +
+    snapshot() +
+    "<small>가상 철도 · 시간표 기반 위치 · 전철 지연·사고 실시간 정보 미제공</small>" +
+    (prefs.recent.length
+      ? "<h2>최근 검색</h2>" + history()
+      : "<h2>지역별 노선도</h2>" +
+        row(
+          regions
+            .slice(1)
+            .map((r) =>
+              btn(
+                r,
+                () => {
+                  region = r;
+                  focus = "";
+                  resetMap();
+                  go(1);
+                },
+                "chip",
+              ),
+            )
+            .join(""),
+        ))
+  );
+}
+let regions;
+function render() {
+  if (!data) return;
+  actions = [];
+  nav(tab);
+  const pages = [
+    home,
+    () => mapPage(),
+    () => planner(),
+    () => live(),
+    () => more(),
+  ];
+  const fn =
+    pages[page] ||
+    {
+      역: () => detail(),
+      검색: find,
+      근처: nearby,
+      관리: () =>
+        favorites(true) +
+        history() +
+        btn("최근 검색 전체 삭제", () => {
+          prefs.recent = [];
+          save();
+          render();
+        }),
+      시간표: () => table(),
+      열차: () => trainPage(),
+      공지: () => notices(),
+      안내: () => assist(),
+    }[page];
+  document.body.dataset.view =
+    page === 2 && results.length ? "결과" : String(page);
+  main.innerHTML =
+    (page === 2 ? "" : disruption()) +
+    (typeof page === "string" && !["열차", "시간표"].includes(page)
+      ? btn("‹ " + tabs[tab], () => go(tab), "on")
+      : "") +
+    fn();
+  if ($("#q")) {
+    const base = actions.length;
+    $("#q").oninput = (e) => {
+      query = e.target.value;
+      actions.length = base;
+      $("#list").innerHTML = matches();
+    };
+  }
+  if ($("canvas")) setupMap();
+  $("#soon")?.scrollIntoView({ block: "center" });
+}
+async function load(f) {
+  const r = await fetch(f + ".json");
+  if (!r.ok) throw Error();
+  return r.json();
+}
+async function start() {
+  try {
+    data = await load("network");
+    restoreRide();
+    stations = data.stations;
+    names = Object.keys(stations);
+    lines = Object.fromEntries(data.lines.map((l) => [l.name, l]));
+    line = data.lines[0].name;
+    if (mapMode === "노선도" && page !== 1) {
+      initialHub = names.reduce((a, b) =>
+        stations[b].lines.length > stations[a].lines.length ? b : a,
+      );
+      zoom = 16;
+    }
+    regions = ["전체", ...new Set(data.lines.map((l) => l.region))];
+    keys = [...names, ...Object.keys(lines)].map((n, i) => ({
+      n,
+      text: n.toLowerCase(),
+      init: initials(n),
+      line: i >= names.length,
+      key: (i >= names.length ? "노선" : "역") + "|" + n,
+    }));
+    render();
+    const payload = await load("services");
+    if (payload.version !== data.version) throw Error();
+    schedule = payload.schedule;
+    updateRestrictions();
+    if (page !== "검색" && !main.contains(document.activeElement)) render();
+  } catch (e) {
+    console.error(e);
+    $("aside").textContent =
+      "데이터를 읽지 못했습니다. 연결과 데이터 버전을 확인한 후 새로고침하세요.";
+    if (!data) main.textContent = "전철 정보 미제공";
+    else if (!db)
+      main.innerHTML = btn(
+        "시간표 다시 불러오기",
+        () => location.reload(),
+        "primary",
+      );
+  }
+}
+function tick() {
+  $("#clock").textContent =
+    (navigator.onLine ? "" : "오프라인 ") + clock(now());
+}
+tick();
+setInterval(tick, 10000);
+start();
+function ring(t) {
+  const route = lines[t.line].routes.find(
+    (r) => r.stations[0] === r.stations.at(-1) && r.stations.includes(t.s[0].n),
+  );
+  if (!route) return "";
+  const seq = route.stations;
+  const a = seq.findIndex((n, i) => n === t.s[0].n && seq[i + 1] === t.s[1].n);
+  const b = seq.findIndex((n, i) => n === t.s[1].n && seq[i + 1] === t.s[0].n);
+  if (a < 0 && b < 0) return "";
+  const area = seq.slice(1).reduce((sum, n, i) => {
+    const [x, y] = stations[seq[i]].xy,
+      [u, v] = stations[n].xy;
+    return sum + x * v - u * y;
+  }, 0);
+  return area < 0 === a >= 0 ? "시계 방향 · " : "반시계 방향 · ";
+}
+const grade = (t) => ["일반", "급행", "특급"][t.cls] || "등급 미제공";
+function plat(t, i) {
+  const n = t.s[i].n,
+    p = platform(data.platforms, t.line, n, t.s[i + 1]?.n);
+  return p ? p + "번 승강장" : "승강장 미제공";
+}
+function groups() {
+  const out = {};
+  for (const a of db?.byStation.get(station) || []) {
+    const key = a.trip.line + " · " + a.next + " 방면";
+    (out[key] ??= []).push(a);
+  }
+  return out;
+}
+function trainLink(t, i, d) {
+  const pos = position(t, now());
+  return btn(
+    `<strong>${clock(d)} · ${left(d)}</strong>　${ring(t)}${esc(t.dest)}행 ${grade(t)}<br><small>도착 ${clock(t.s[i].a)} · ${plat(t, i)} · ${pos ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state : "운행 전"}</small>`,
+    () => openTrain(t, i),
+    "item wide",
+  );
+}
+function detail() {
+  const n = station,
+    s = stations[n];
+  if (!s) return "역을 찾을 수 없습니다.";
+  const head =
+    row("<h1>" + esc(n) + "</h1>" + star("역|" + n)) +
+    tags(n) +
+    box(
+      row(
+        ["출발", "경유", "도착"]
+          .map((x) => btn(x, () => setStop(x, n), "grow chip"))
+          .join("") + btn("지도", () => locate(n)),
+      ),
+    ) +
+    row(
+      btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on") +
+        btn("역 정보", () => {
+          $("#info").open = true;
+          $("#info").scrollIntoView({ block: "center" });
+        }),
+    );
+  const info = `<details id=info><summary>승강장 · 출입구 · 편의시설</summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
+    "주변 역",
+    () => {
+      prefs.near = n;
+      save();
+      go("근처");
+    },
+  )}</details>`;
+  return (
+    head +
+    info +
+    "<h2>다음 열차</h2><small>시간표 기준 · 지연 및 혼잡도 미제공</small>" +
+    (!db
+      ? "조회 중…"
+      : Object.entries(groups())
+          .map(([key, list]) => {
+            const { trip, next } = list[0],
+              a = list.filter((x) => x.d >= now());
+            return box(
+              row(
+                tag(trip.line) +
+                  esc(next) +
+                  " 방면" +
+                  star(["역", n, trip.line, next].join("|")),
+              ) +
+                (a.length
+                  ? a
+                      .slice(0, 2)
+                      .map((x) => trainLink(x.trip, x.i, x.d))
+                      .join("")
+                  : "오늘 운행 종료") +
+                btn(
+                  "시간표 ›",
+                  () => {
+                    group = key;
+                    go("시간표");
+                  },
+                  "on",
+                ),
+            );
+          })
+          .join("") || "시간표 미제공")
+  );
+}
+let expressOnly = false,
+  trainBack,
+  compact = false;
+function contrast(hex) {
+  const [r, g, b] =
+    hex.match(/[0-9a-f]{2}/gi)?.map((v) => parseInt(v, 16)) || [];
+  return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? "#12203a" : "white";
+}
+function table() {
+  const all = groups(),
+    opts = Object.keys(all);
+  if (!opts.length) return "시간표 미제공";
+  if (!all[group]) group = opts[0];
+  const name = all[group][0].trip.line,
+    l = lines[name];
+  const list = db.byStation.get(station).filter((a) => a.trip.line === name);
+  const sides = new Map();
+  for (const a of list) {
+    const sequence = sections(l, [station, a.next]);
+    const dir = sequence[1] || a.next;
+    if (!sides.has(dir)) sides.set(dir, []);
+    sides.get(dir).push(a);
+  }
+  // 분기에서 방향이 불확실하면 실제 다음 정차역별로 별도 선택
+  const columns = [...sides.values()]
+    .sort(
+      (a, b) =>
+        Number(b.includes(all[group][0])) - Number(a.includes(all[group][0])),
+    )
+    .slice(0, 2);
+  const adjacent = columns.map(
+    (col) => sections(l, [station, col[0].next])[1] || col[0].next,
+  );
+  const filtered = columns.map((col) =>
+    col.filter((a) => !expressOnly || a.trip.cls),
+  );
+  const time = now(),
+    next = filtered.map((col) => col.find((a) => a.d >= time));
+  const soon = next.filter(Boolean).sort((a, b) => a.d - b.d)[0];
+  const hours = [
+    ...new Set(filtered.flat().map((a) => Math.floor(a.d / 60))),
+  ].sort((a, b) => a - b);
+  const change = (n) => {
+    station = n;
+    const entries = groups();
+    group =
+      Object.keys(entries).find((k) => entries[k][0].trip.line === name) || "";
+    render();
+  };
+  const hop = (i) =>
+    adjacent[i]
+      ? btn((i ? "" : "‹ ") + esc(adjacent[i]) + (i ? " ›" : ""), () =>
+          change(adjacent[i]),
+        )
+      : "<span></span>";
+  const board = filtered
+    .map(
+      (col, i) =>
+        "<div><small>" +
+        esc(adjacent[i]) +
+        " 방면</small>" +
+        (col
+          .filter((a) => a.d >= time)
+          .slice(0, 2)
+          .map((a) =>
+            btn(
+              gradeMark(a.trip) +
+                esc(a.trip.dest) +
+                " <em>" +
+                left(a.d) +
+                "</em>",
+              () => openTrain(a.trip, a.i),
+            ),
+          )
+          .join("") || "<p>운행 종료</p>") +
+        "</div>",
+    )
+    .join("");
+  function cell(a) {
+    return (
+      "<div " +
+      (a === soon ? "id=soon" : "") +
+      ">" +
+      btn(
+        "<span>" +
+          clock(a.d) +
+          " " +
+          gradeMark(a.trip) +
+          (compact ? esc(a.trip.dest) : "") +
+          "</span>" +
+          (compact
+            ? ""
+            : "<small>" +
+              esc(a.trip.s[0].n) +
+              " › " +
+              esc(a.trip.dest) +
+              "</small>"),
+        () => openTrain(a.trip, a.i),
+        (a.i === 0 ? "origin " : "") + (next.includes(a) ? "upcoming" : ""),
+      ) +
+      "</div>"
+    );
+  }
+  return `<div class="schedule" style="--rail:${l.color};--railText:${contrast(l.color)};--cols:${columns.length}"><div class=sheetTitle>${btn("‹", () => go("역"))}<b>${esc(station)} · ${esc(name)}</b>${btn(
+    compact ? "상세" : "간략",
+    () => {
+      compact = !compact;
+      render();
+    },
+  )}</div>
+ <div class=stationBand>${hop(0)}<b>${esc(station)}</b>${hop(1)}</div>
+ <div class="duo arrivals">${board}</div>
+ <div class=filters>${select("방면", opts, group, (v) => {
+   group = v;
+   render();
+ })}<label><input type=checkbox ${expressOnly ? "checked" : ""} data-change="${bind(
+   () => {
+     expressOnly = !expressOnly;
+     render();
+   },
+ )}"> 급행 이상</label></div>
+ <div class="duo headings">${adjacent.map((n, i) => "<div>" + esc(n) + " 방면" + (filtered[i].length ? "<small>첫 " + clock(filtered[i][0].d) + " · 막 " + clock(filtered[i].at(-1).d) + "</small>" : "") + "</div>").join("")}</div>
+ ${
+   hours.length
+     ? hours
+         .map(
+           (h) =>
+             '<div class="duo hour">' +
+             filtered
+               .map(
+                 (col) =>
+                   "<div>" +
+                   col
+                     .filter((a) => Math.floor(a.d / 60) === h)
+                     .map(cell)
+                     .join("") +
+                   "</div>",
+               )
+               .join("") +
+             "</div>",
+         )
+         .join("")
+     : "<p>해당 등급의 운행편이 없습니다.</p>"
+ }
+ <div class=jumps>${btn("↑<br>첫차", () => $(".hour")?.scrollIntoView()) + btn("↓<br>막차", () => window.scrollTo(0, document.body.scrollHeight))}</div>
+ <div class=legend>● 당역 출발 · 04시 영업일 기준</div>${filtered.map((col, i) => (col.at(-1)?.d > time ? btn(esc(adjacent[i]) + " 방면 막차 알림", () => alarm(col.at(-1).d, station + " 막차"), "on") : "")).join("")}</div>`;
+}
+function gradeMark(t) {
+  return t.cls ? "<span class=express>(" + grade(t) + ")</span> " : "";
+}
+let previousMap;
+function untrack() {
+  tracking = null;
+  if (previousMap) {
+    ({ region, focus, selected, zoom, dx, dy, mapMode, showLive, highlight } =
+      previousMap);
+    previousMap = null;
+  }
+  render();
+}
+let zoom = 1,
+  dx = 0,
+  dy = 0,
+  selected = "",
+  initialHub = "",
+  draw = () => {};
+function resetMap() {
+  initialHub = "";
+  zoom = 1;
+  dx = dy = 0;
+  selected = "";
+  highlight = false;
+}
+function locate(n) {
+  resetMap();
+  selected = n;
+  region = "전체";
+  focus = "";
+  zoom = 8;
+  go(1);
+}
+function mapPage() {
+  const list = data.lines
+    .filter((l) => region === "전체" || l.region === region)
+    .map((l) => l.name);
+  return (
+    (tracking ? btn("추적 해제", untrack, "chip") : "") +
+    (highlight
+      ? "<p>검색 경로 · 분기를 확정할 수 없는 구간은 강조 생략</p>"
+      : "") +
+    "<div class=mapTop>" +
+    btn(icon(4) + "<span class=sr>더보기 메뉴</span>", () => go(4)) +
+    btn("역명 검색 · 즐겨찾기", () => search(), "search wide") +
+    "</div>" +
+    "<div class=mapTools>" +
+    select("지역", regions, region, (r) => {
+      region = r;
+      focus = "";
+      resetMap();
+      render();
+    }) +
+    select("노선", ["전체", ...list], focus || "전체", (v) => {
+      focus = v === "전체" ? "" : v;
+      resetMap();
+      render();
+    }) +
+    btn(mapMode === "노선도" ? "지리 지도 보기" : "노선도 보기", () => {
+      mapMode = mapMode === "노선도" ? "지리" : "노선도";
+      dx = dy = 0;
+      render();
+    }) +
+    btn(showLive ? "열차 숨김" : "열차 표시", () => {
+      showLive = !showLive;
+      render();
+    }) +
+    "</div>" +
+    '<canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
+    row(
+      btn("− 축소", () => scale(0.65)) +
+        btn("+ 확대", () => scale(1.6)) +
+        btn(
+          "전체 보기",
+          () => {
+            region = "전체";
+            focus = "";
+            resetMap();
+            render();
+          },
+          "on",
+        ),
+    ) +
+    "<small>" +
+    (mapMode === "지리"
+      ? "인게임 역 좌표 · 미검증 선로 생략"
+      : "단순화한 연결도 · 실제 선형과 다릅니다") +
+    " · 이중 원 환승 · 사각형 급행 정차 · 삼각형 직전 정차역</small>" +
+    (selected
+      ? '<div class="panel">' +
+        row(
+          "<b>" +
+            esc(selected) +
+            "</b>" +
+            btn("역 상세", () => openStation(selected), "chip") +
+            btn("출발", () => setStop("출발", selected)) +
+            btn("도착", () => setStop("도착", selected)) +
+            btn("닫기", () => {
+              selected = "";
+              render();
+            }),
+        ) +
+        tags(selected) +
+        "</div>"
+      : "")
+  );
+}
+function scale(k) {
+  zoom = Math.min(100, Math.max(1, zoom * k));
+  draw();
+}
+function setupMap() {
+  const c = $("canvas"),
+    ctx = c.getContext("2d"),
+    geo = mapMode === "지리";
+  const ls = data.lines.filter((l) => region === "전체" || region === l.region),
+    pts = {},
+    edges = [];
+  for (const l of ls)
+    for (const r of l.routes) {
+      r.stations.forEach((n, i) => {
+        const [x, y] = geo ? stations[n].xy : r.xy[i];
+        pts[n] ??= geo ? [x, -y * 1.26] : [x, y];
+      });
+      if (!geo) edges.push([l, r.stations]);
+    }
+  const active = Object.keys(pts).filter(
+    (n) => !focus || stations[n].lines.includes(focus),
+  );
+  const framing =
+    highlight && chosen
+      ? chosen.flatMap((l) => l.stops.map((p) => p.n)).filter((n) => pts[n])
+      : active;
+  const bounds = [0, 1].map((i) => {
+    const a = framing.map((n) => pts[n][i]);
+    return [Math.min(...a), Math.max(...a)];
+  });
+  const center = bounds.map(
+    ([a, b], i) => pts[selected || initialHub]?.[i] ?? (a + b) / 2,
+  );
+  const express = new Set();
+  for (const l of ls)
+    if (!focus || focus === l.name)
+      for (const t of db?.byLine.get(l.name) || [])
+        if (t.cls) for (const p of t.s) express.add(p.n);
+  let hit = [],
+    background,
+    paintLive = () => {};
+  draw = () => {
+    const w = c.clientWidth,
+      h = c.clientHeight,
+      d = devicePixelRatio;
+    c.width = w * d;
+    c.height = h * d;
+    ctx.scale(d, d);
+    const z =
+      Math.min(
+        ...bounds.map(
+          ([a, b], i) => ((i ? h : w) - 44) / Math.max(0.001, b - a),
+        ),
+      ) * zoom;
+    const xy = (n) => [
+      (pts[n][0] - center[0]) * z + w / 2 + dx,
+      (pts[n][1] - center[1]) * z + h / 2 + dy,
+    ];
+    const css = getComputedStyle(c),
+      ink = css.color,
+      paper = css.backgroundColor;
+    hit = [];
+    ctx.lineJoin = "round";
+    function strokeSequence(ns) {
+      let last;
+      for (const n of ns) {
+        const [x, y] = xy(n);
+        if (last) {
+          const [a, b] = last,
+            k = Math.min(Math.abs(x - a), Math.abs(y - b));
+          ctx.lineTo(a + Math.sign(x - a) * k, b + Math.sign(y - b) * k);
+        }
+        ctx.lineTo(x, y);
+        last = [x, y];
+      }
+    }
+    for (const [l, ns] of edges) {
+      const bold = !highlight && (!focus || focus === l.name);
+      ctx.globalAlpha = bold ? 1 : 0.12;
+      ctx.strokeStyle = l.color;
+      ctx.lineWidth = bold ? (zoom > 3 || focus ? 4 : 2) : 1;
+      ctx.beginPath();
+      // 45도 연결은 단순화 지도에서만 사용한다.
+      strokeSequence(ns);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    if (highlight && chosen && !geo)
+      for (const l of chosen) {
+        const path = sections(
+          lines[l.line],
+          l.stops.map((p) => p.n),
+        );
+        if (!path.length || path.some((n) => !pts[n])) continue;
+        ctx.beginPath();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = lines[l.line].color;
+        strokeSequence(path);
+        ctx.stroke();
+      }
+    for (const e of activeEvents) {
+      const [a, b] = e.between;
+      if (!pts[a] || !pts[b]) continue;
+      ctx.strokeStyle = "#e53e4c";
+      ctx.lineWidth = 6;
+      ctx.setLineDash([5, 5]);
+      if (!geo) {
+        ctx.beginPath();
+        strokeSequence([a, b]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const n of [a, b]) {
+        ctx.beginPath();
+        ctx.arc(...xy(n), 11, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.font = "bold 12px sans-serif";
+    const labels = [],
+      occupied = new Set();
+    for (const n of [
+      selected,
+      ...active.sort(
+        (a, b) => stations[b].lines.length - stations[a].lines.length,
+      ),
+    ]) {
+      if (!pts[n]) continue;
+      const [x, y] = xy(n);
+      if (x < 0 || x > w || y < 0 || y > h) continue;
+      const cell = Math.floor(x / 11) + "," + Math.floor(y / 11);
+      if (occupied.has(cell)) continue;
+      occupied.add(cell);
+      hit.push([n, x, y]);
+      const r =
+        n === selected
+          ? 7
+          : active.length > 140 && zoom < 3
+            ? 1.6
+            : stations[n].lines.length > 1
+              ? 4
+              : 2;
+      ctx.fillStyle = paper;
+      ctx.strokeStyle = r < 2 ? lines[stations[n].lines[0]].color : ink;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 7);
+      ctx.fill();
+      ctx.stroke();
+      if (r > 3) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2, 0, 7);
+        ctx.stroke();
+      }
+      if (r >= 2 && express.has(n)) ctx.strokeRect(x - 4, y - 4, 8, 8);
+      if (
+        active.length > 140 &&
+        zoom < 3 &&
+        stations[n].lines.length < 3 &&
+        n !== selected
+      )
+        continue;
+      const width = ctx.measureText(n).width + 8;
+      if (
+        x > w - width ||
+        y < 16 ||
+        labels.some(
+          ([a, b, v]) => Math.abs(y - b) < 16 && x < a + v && a < x + width,
+        )
+      )
+        continue;
+      labels.push([x, y, width]);
+      ctx.strokeStyle = paper;
+      ctx.lineWidth = 4;
+      ctx.strokeText(n, x + 6, y - 5);
+      ctx.fillStyle = ink;
+      ctx.fillText(n, x + 6, y - 5);
+    }
+    if (!showLive) return;
+    background = ctx.getImageData(0, 0, c.width, c.height);
+    paintLive = () => {
+      if (!showLive) return;
+      ctx.putImageData(background, 0, 0);
+      for (const l of ls)
+        if (!focus || l.name === focus)
+          for (const t of db?.byLine.get(l.name) || []) {
+            if (tracking && tracking !== t.id) continue;
+            const p = position(t, now());
+            if (!p || !pts[p.n]) continue;
+            const [x, y] = xy(p.n);
+            ctx.fillStyle = ink;
+            ctx.fillText("▲", x - 5, y);
+          }
+    };
+    paintLive();
+    c.refresh = paintLive;
+  };
+  let drag, pinch;
+  const contacts = new Map();
+  function span() {
+    const [[a, b], [x, y]] = contacts.values();
+    return Math.max(1, Math.hypot(a - x, b - y));
+  }
+  c.ondblclick = (e) => {
+    dx = 2 * dx + c.clientWidth / 2 - e.offsetX;
+    dy = 2 * dy + c.clientHeight / 2 - e.offsetY;
+    scale(2);
+  };
+  c.onpointerdown = (e) => {
+    c.setPointerCapture(e.pointerId);
+    contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (contacts.size > 1) {
+      pinch = span();
+      drag = null;
+      return;
+    }
+    drag = [e.offsetX, e.offsetY, dx, dy];
+  };
+  c.onpointermove = (e) => {
+    if (!contacts.has(e.pointerId)) return;
+    contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
+    if (contacts.size === 2) {
+      const next = span();
+      scale(next / pinch);
+      pinch = next;
+      return;
+    }
+    if (!drag) return;
+    dx = drag[2] + e.offsetX - drag[0];
+    dy = drag[3] + e.offsetY - drag[1];
+    draw();
+  };
+  c.onpointerup = (e) => {
+    contacts.delete(e.pointerId);
+    if (!drag) return;
+    const dist = Math.hypot(dx - drag[2], dy - drag[3]);
+    drag = null;
+    if (dist > 5) return;
+    const near = ([, x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY),
+      n = hit.sort((a, b) => near(a) - near(b))[0];
+    if (n && near(n) < 18) {
+      selected = n[0];
+      dx = dy = 0;
+      render();
+    }
+  };
+  c.onpointercancel = () => {
+    contacts.clear();
+    drag = null;
+  };
+  c.onwheel = (e) => {
+    e.preventDefault();
+    scale(e.deltaY < 0 ? 1.2 : 0.83);
+  };
+  c.onkeydown = (e) => {
+    if (e.key === "+" || e.key === "-") scale(e.key === "+" ? 1.4 : 0.7);
+    if (e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      dx += e.key === "ArrowLeft" ? 32 : e.key === "ArrowRight" ? -32 : 0;
+      dy += e.key === "ArrowUp" ? 32 : e.key === "ArrowDown" ? -32 : 0;
+      draw();
+    }
+  };
+  draw();
+}
+const modes = ["최소시간", "최소환승", "최소도보", "급행 우선", "첫차", "막차"];
+let requestId = 0,
+  worker,
+  pending = false,
+  message = "",
+  lastQuery;
+function run(override) {
+  results = [];
+  chosen = null;
+  message = "";
+  if (!from || !to || from === to) {
+    message = "서로 다른 출발역과 도착역을 선택하세요.";
+    go(2);
+    return;
+  }
+  const reverse = mode === "막차" || (mode !== "첫차" && arrive === "도착");
+  const [h, m] = when.split(":").map(Number);
+  const time =
+    mode === "첫차"
+      ? 0
+      : mode === "막차"
+        ? Infinity
+        : when
+          ? service(h * 60 + m)
+          : now();
+  lastQuery = {
+    from,
+    to,
+    via,
+    mode,
+    reverse,
+    time,
+    walk: prefs.walk,
+    closed: activeEvents.map((e) => e.between),
+    version: data.version,
+    ...override,
+  };
+  pending = true;
+  go(2);
+  if (pending && worker?.busy) {
+    worker.terminate();
+    worker = null;
+  }
+  worker ??= new Worker("worker.mjs", { type: "module" });
+  const id = ++requestId;
+  worker.busy = true;
+  function done(a) {
+    if (id !== requestId) return;
+    worker.busy = false;
+    pending = false;
+    results = a || [];
+    chosen = results[0];
+    message = !a
+      ? "시간표를 읽지 못했습니다. 다시 시도하세요."
+      : !a.length
+        ? "연결 가능한 열차가 없습니다. 경유역이나 시각을 변경하세요."
+        : "";
+    if (page === 2) render();
+  }
+  worker.onmessage = (e) => done(e.data);
+  worker.onerror = () => {
+    done(null);
+    worker.terminate();
+    worker = null;
+  };
+  worker.postMessage(lastQuery);
+}
+const duration = (p) => p.at(-1).a - p[0].d;
+const dayClock = (t) =>
+  (t >= 1440 ? "다음 영업일 " : t < 0 ? "전 영업일 " : "") + clock(t);
+function planner() {
+  if (results.length) return summary();
+
+  return (
+    "<h1>경로 검색</h1>" +
+    disruption() +
+    box(
+      row(
+        btn(esc(from) || "출발역", () => search("출발"), "grow chip") +
+          btn("교환", () => {
+            [from, to] = [to, from];
+            results = [];
+            render();
+          }) +
+          btn(esc(to) || "도착역", () => search("도착"), "grow chip"),
+      ) +
+        row(
+          btn(esc(via) || "+ 경유역", () => search("경유")) +
+            (via
+              ? btn("경유 삭제", () => {
+                  via = "";
+                  results = [];
+                  render();
+                })
+              : "") +
+            select("기준", ["출발", "도착"], arrive, (x) => {
+              arrive = x;
+              results = [];
+              render();
+            }),
+        ) +
+        row(
+          `<input class="grow" aria-label="희망 시각" type=time value="${when}" data-change="${bind(
+            (v) => {
+              when = v;
+              results = [];
+              render();
+            },
+          )}">` +
+            btn("현재", () => {
+              when = "";
+              render();
+            }) +
+            select("옵션", modes, mode, (x) => {
+              mode = x;
+              results = [];
+              render();
+            }),
+        ) +
+        `<p>현재 영업일 04시 기준 · 환승 도보 각 ${prefs.walk}분 추정</p>` +
+        btn(pending ? "검색 중…" : "경로 찾기", () => run(), "primary wide"),
+    ) +
+    esc(message)
+  );
+}
+function summary() {
+  const p = chosen;
+  const switchMode = (x) => {
+    mode = x;
+    run();
+  };
+  return (
+    "<div class=resultTabs>" +
+    ["최소시간", "최소환승"]
+      .map((x) =>
+        btn(x, () => switchMode(x), lastQuery.mode === x ? "active" : ""),
+      )
+      .join("") +
+    btn("경유", () => search("경유"), "end") +
+    btn("<span class=sr>출발역과 도착역 바꾸기</span>⇄", () => {
+      [from, to] = [to, from];
+      run();
+    }) +
+    btn("닫기", () => {
+      results = [];
+      go(2);
+    }) +
+    "</div>" +
+    "<section class=summary>" +
+    row(
+      "<small>소요시간 · " +
+        lastQuery.mode +
+        "</small><div class=end>" +
+        star(["경로", from, to, via].join("|")) +
+        "</div>",
+    ) +
+    "<div><b>" +
+    duration(p) +
+    "분</b>　환승 " +
+    (p.length - 1) +
+    "회 · " +
+    p.reduce((sum, l) => sum + l.stops.length - 1, 0) +
+    "정거장 · 도보 약 " +
+    (p.length - 1) * lastQuery.walk +
+    "분</div>" +
+    "<div class=times>" +
+    btn("출발 " + dayClock(p[0].d) + " ▾", () => editTime("출발", p[0].d)) +
+    btn("도착 " + dayClock(p.at(-1).a) + " ▾", () =>
+      editTime("도착", p.at(-1).a),
+    ) +
+    "</div>" +
+    "<div class=bar>" +
+    p
+      .map(
+        (l) =>
+          '<i style="flex:' +
+          Math.max(1, l.a - l.d) +
+          ";background:" +
+          lines[l.line].color +
+          '"></i>',
+      )
+      .join("") +
+    "</div>" +
+    row(
+      btn(
+        "검색 조건 변경",
+        () => {
+          results = [];
+          go(2);
+        },
+        "on",
+      ) + btn("출발 알림", () => alarm(p[0].d, from + " 출발"), "end"),
+    ) +
+    "</section>" +
+    timeline() +
+    "<h2>경로 비교</h2>" +
+    results
+      .map((a, i) =>
+        btn(
+          (i ? "대안 " + i : "추천") +
+            " · " +
+            duration(a) +
+            "분 · 환승 " +
+            (a.length - 1) +
+            "회 · " +
+            dayClock(a[0].d) +
+            " → " +
+            dayClock(a.at(-1).a) +
+            "<br>" +
+            a.map((l) => tag(l.line)).join(""),
+          () => {
+            chosen = a;
+            go(2);
+          },
+          "wide item " + (p === a ? "on" : ""),
+        ),
+      )
+      .join("")
+  );
+}
+function editTime(type, t) {
+  arrive = type;
+  when = clock(t);
+  mode = "최소시간";
+  results = [];
+  go(2);
+  $("input[type=time]").focus();
+}
+function timeline() {
+  const p = chosen;
+  const wait =
+    lastQuery.reverse ||
+    !Number.isFinite(lastQuery.time) ||
+    lastQuery.mode === "첫차"
+      ? 0
+      : Math.max(0, Math.ceil(p[0].d - lastQuery.time));
+  return (
+    "<section id=timeline><h2>상세 경로</h2>" +
+    (wait
+      ? "<p>출발 전 대기 " +
+        wait +
+        "분 · 대기 포함 " +
+        (wait + duration(p)) +
+        "분</p>"
+      : "") +
+    p
+      .map((l, i) => {
+        const s = l.stops,
+          prev = p[i - 1],
+          wait = i ? l.d - prev.a : 0;
+        return (
+          (i
+            ? `<div class=walk>환승 · 도보 약 ${lastQuery.walk}분 · 여유 ${wait - lastQuery.walk}분</div>`
+            : "") +
+          `<div class=leg style="--rail:${lines[l.line].color};--railText:${contrast(lines[l.line].color)}"><div><time>${clock(l.d)}</time><i>승차</i>${btn(esc(s[0].n) + "  ›", () => openStation(s[0].n))}</div>
+ <section>${tag(l.line)}${esc(l.dest)}행 ${grade(l)}<br>${plat({ line: l.line, s }, 0)}
+ <details><summary>${s.length - 1}개 역 (${l.a - l.d}분)</summary>${
+   s
+     .slice(1, -1)
+     .map((x) => clock(x.a) + " " + esc(x.n))
+     .join("<br>") || "다음 역 하차"
+ }</details></section>
+ <div><time>${clock(l.a)}</time><i>하차</i>${btn(esc(s.at(-1).n) + "  ›", () => openStation(s.at(-1).n))}</div></div>`
+        );
+      })
+      .join("") +
+    row(
+      btn("이전 열차", () =>
+        run({
+          mode: "최소시간",
+          reverse: true,
+          time: Infinity,
+          before: p[0].d,
+        }),
+      ) +
+        btn("다음 열차", () =>
+          run({ mode: "최소시간", reverse: false, time: p[0].d + 1 }),
+        ) +
+        btn("지도 보기", () => {
+          resetMap();
+          region = "전체";
+          focus = "";
+          mapMode = "노선도";
+          highlight = true;
+          go(1);
+        }),
+    ) +
+    btn(
+      "탑승 안내 시작",
+      () => {
+        guide = {
+          path: p,
+          i: 0,
+          boarded: false,
+          start: Date.now() - now() * 60000,
+        };
+        prefs.history.unshift(from + " → " + to + " · " + clock(p[0].d));
+        prefs.history = prefs.history.slice(0, 20);
+        save();
+        go("안내");
+      },
+      "primary wide",
+    ) +
+    "</section>"
+  );
+}
+let boarding = 0;
+function openTrain(t, i = 0) {
+  trainBack = page;
+  boarding = i;
+  train = t;
+  go("열차");
+}
+function direction(t, i) {
+  const l = lines[t.line],
+    a = t.s[i].n,
+    b = t.s[i + 1].n;
+  for (const r of l.routes) {
+    const seq = r.stations;
+    if (seq.includes(a) && seq.includes(b)) {
+      if (seq[0] === seq.at(-1)) {
+        const k = seq.findIndex((n, j) => n === a && seq[j + 1] === b);
+        return k >= 0 ? 1 : -1;
+      }
+      return seq.indexOf(a) < seq.indexOf(b) ? 1 : -1;
+    }
+  }
+  return 0;
+}
+function live() {
+  const l = lines[line],
+    group = db?.byLine.get(line) || [],
+    at = {},
+    time = now();
+  let count = 0;
+  for (const t of group) {
+    const p = position(t, time);
+    if (!p) continue;
+    count++;
+    const dir = direction(t, p.i);
+    (at[p.n] ??= [[], []])[dir < 0 ? 0 : 1].push(
+      btn(
+        (dir === 1 ? "↓ " : dir === -1 ? "↑ " : "→ ") +
+          esc(t.dest) +
+          "행 " +
+          grade(t) +
+          "<br>" +
+          esc(p.next) +
+          " " +
+          (p.state === "접근" ? "접근" : "방면"),
+        () => openTrain(t),
+        "wide chip",
+      ),
+    );
+  }
+  function lane(list = []) {
+    return (
+      "<div>" +
+      (list.length > 2
+        ? list[0] +
+          "<details><summary>+" +
+          (list.length - 1) +
+          "편</summary>" +
+          list.slice(1).join("") +
+          "</details>"
+        : list.join("")) +
+      "</div>"
+    );
+  }
+  return (
+    "<h1>열차 위치</h1>" +
+    row(
+      select("노선", Object.keys(lines), line, (v) => viewLine(v)) +
+        star("노선|" + line),
+    ) +
+    row(
+      tag(line) +
+        "<b>" +
+        (db ? count + "편 운행 중" : "조회 중") +
+        "</b>" +
+        btn("지리 지도", () => showTrainMap(line), "end on"),
+    ) +
+    "<p>시간표 기준 · 화살표는 계통 내 역 순서 기준<br>열차는 직전 정차역에 표시됩니다.</p>" +
+    l.routes
+      .map(
+        (r, k) =>
+          "<h3>" +
+          esc(r.stations[0]) +
+          " ↔ " +
+          esc(r.stations.at(-1)) +
+          '</h3><div class=lanes style="--c:' +
+          l.color +
+          '">' +
+          r.stations
+            .map(
+              (n) =>
+                lane(at[n]?.[0]) +
+                "<b>" +
+                btn(esc(n), () => openStation(n)) +
+                "</b>" +
+                lane(at[n]?.[1]),
+            )
+            .join("") +
+          "</div>",
+      )
+      .join("")
+  );
+}
+function showTrainMap(n) {
+  region = "전체";
+  focus = n;
+  resetMap();
+  mapMode = "지리";
+  showLive = true;
+  go(1);
+}
+function trainPage() {
+  const t = train,
+    p = position(t, now()),
+    end = now() >= t.s.at(-1).a;
+  return (
+    `<div class="sheetTitle night">${btn("‹", () => go(trainBack ?? 3))}<b>역별 출발 시간표</b><span></span></div>
+<div class=tripHead>${tag(t.line)}<b>${esc(t.s[0].n)} <small>▸ ▸ ▸</small> ${esc(t.dest)}</b></div>
+<div class=tripMeta>${ring(t)}${grade(t)} · 편성 ${t.svc + 1} · ${p ? esc(p.n) + " → " + esc(p.next) + " " + p.state : end ? "운행 종료" : "운행 전"}</div>` +
+    row(
+      btn("위치 보기", () => showTrainMap(t.line), "chip") +
+        (!end
+          ? btn(
+              tracking === t.id ? "추적 해제" : "이 운행만 추적",
+              () => {
+                if (tracking === t.id) return untrack();
+                previousMap ??= {
+                  region,
+                  focus,
+                  selected,
+                  zoom,
+                  dx,
+                  dy,
+                  mapMode,
+                  showLive,
+                  highlight,
+                };
+                tracking = t.id;
+                render();
+              },
+              "on",
+            )
+          : "") +
+        (t.s[boarding]?.d > now()
+          ? btn(
+              esc(t.s[boarding].n) + " 출발 알림",
+              () =>
+                alarm(
+                  t.s[boarding].d,
+                  t.s[boarding].n + " · " + t.dest + "행 출발",
+                ),
+              "chip",
+            )
+          : ""),
+    ) +
+    `<div class=tripStops style="--rail:${lines[t.line].color}">${t.s.map((s, i) => btn("<span>" + esc(s.n) + "</span><i></i><time>" + clock(i === t.s.length - 1 ? s.a : s.d) + (i === t.s.length - 1 ? " 도착" : "") + "</time>", () => openStation(s.n), i === boarding ? "upcoming" : i === p?.i ? "on" : "")).join("")}</div>`
+  );
+}
+function assist() {
+  if (!guide) return "진행 중인 안내가 없습니다.";
+  const g = guide,
+    l = g.path[g.i],
+    next = g.path[g.i + 1],
+    t = (Date.now() - g.start) / 60000,
+    s = l.stops;
+  const idx = s.findIndex((x) => x.a + l.day * 1440 > t);
+  const done = t >= l.a && g.boarded;
+  const state = !g.boarded
+    ? t > l.d
+      ? "탑승 확인 필요"
+      : l.d - t <= 3
+        ? "열차 접근 중"
+        : g.i
+          ? "환승 대기"
+          : "탑승 전"
+    : done
+      ? next
+        ? "환승 안내"
+        : "도착 예정 시각이 지났습니다"
+      : t < l.d
+        ? "탑승 확인"
+        : idx === s.length - 1 && l.a - t <= 3
+          ? next
+            ? "환승역 접근"
+            : "목적지역 접근"
+          : "이동 중";
+  const n = s[Math.max(0, idx < 0 ? s.length - 1 : idx - 1)].n;
+  return (
+    (next && t > next.d && done
+      ? "<p class=disruption>연결 열차가 출발했습니다. 환승역에서 다시 검색하세요.</p>"
+      : "") +
+    "<h1>" +
+    state +
+    "</h1>" +
+    tag(l.line) +
+    esc(l.dest) +
+    "행 " +
+    grade(l) +
+    box(
+      !g.boarded
+        ? "<h2>" +
+            esc(s[0].n) +
+            " · " +
+            clock(l.d) +
+            "</h2>" +
+            plat({ line: l.line, s }, 0) +
+            " · " +
+            (t <= l.d ? Math.ceil(l.d - t) + "분 후 출발" : "출발 시각 경과") +
+            btn(
+              g.i ? "다음 열차 탑승 확인" : "탑승 확인",
+              () => {
+                g.boarded = true;
+                render();
+              },
+              "primary wide",
+            )
+        : "<h2>" +
+            esc(n) +
+            "</h2>" +
+            (idx >= 0
+              ? "다음 역 " +
+                esc(s[idx].n) +
+                " · " +
+                (s.length - idx) +
+                "정거장 남음"
+              : "") +
+            "<p>" +
+            esc(s.at(-1).n) +
+            " 도착 예정 " +
+            clock(l.a) +
+            "</p>",
+    ) +
+    (next
+      ? box(
+          "환승 " +
+            tag(next.line) +
+            esc(next.dest) +
+            "행 " +
+            clock(next.d) +
+            " · " +
+            plat({ line: next.line, s: next.stops }, 0) +
+            " · 환승 " +
+            (next.d - l.a) +
+            "분" +
+            (done
+              ? btn(
+                  "하차 후 환승 대기",
+                  () => {
+                    g.i++;
+                    g.boarded = false;
+                    render();
+                  },
+                  "primary wide",
+                )
+              : ""),
+        )
+      : "") +
+    btn(
+      "다시 검색",
+      () => {
+        from = g.boarded ? n : s[0].n;
+        to = g.path.at(-1).stops.at(-1).n;
+        via = when = "";
+        mode = "최소시간";
+        arrive = "출발";
+        guide = null;
+        run();
+      },
+      "chip",
+    ) +
+    btn(done && !next ? "도착 완료" : "안내 종료", () => {
+      guide = null;
+      go(0);
+    }) +
+    "<p>시간표로 계산한 예상 위치입니다. 실제 탑승과 하차는 직접 확인하세요.</p>"
+  );
+}
+let install,
+  alarms = [];
+const rideKey = saveKey + ".ride";
+function persistRide() {
+  if (!data) return;
+  try {
+    localStorage.setItem(
+      rideKey,
+      JSON.stringify({ version: data.version, guide, alarms }),
+    );
+  } catch {}
+}
+function restoreRide() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(rideKey));
+    if (!saved) return;
+    if (saved.version !== data.version) {
+      notify("시간표가 갱신되었습니다. 경로를 다시 확인하세요.");
+      return;
+    }
+    const t = Date.now();
+    if (
+      saved.guide &&
+      saved.guide.start + (saved.guide.path.at(-1).a + 30) * 60000 > t
+    )
+      guide = saved.guide;
+    alarms = saved.alarms.filter((a) => a.at > t - 180000);
+  } catch {}
+}
+window.addEventListener("pagehide", persistRide);
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  install = e;
+  if (page === 4) render();
+});
+function notify(msg) {
+  $("aside").textContent = msg;
+  if (prefs.alert && window.Notification?.permission === "granted")
+    navigator.serviceWorker
+      ?.getRegistration()
+      .then((r) => r?.showNotification(msg));
+}
+async function alarm(t, label) {
+  if (t <= now()) return notify("이미 출발한 열차입니다.");
+  alarms = alarms.filter((a) => a.label !== label);
+  alarms.push({ at: Date.now() + (t - now() - 3) * 60000, label });
+  notify("앱 실행 중 출발 3분 전 화면 알림을 설정했습니다.");
+}
+function notices() {
+  return (
+    "<h1>운행 공지</h1><p>가상 철도 사고 기록 · 간선 운휴 번호는 전철에 적용하지 않습니다.</p>" +
+    (data.events || [])
+      .filter((e) => Date.parse(e.to) <= Date.now())
+      .map(
+        (e) =>
+          "<details><summary>종료 · " +
+          esc(e.line) +
+          " " +
+          esc(e.between.join("–")) +
+          "</summary>" +
+          esc(e.type) +
+          "<p>" +
+          esc(e.from.slice(0, 16).replace("T", " ")) +
+          " ~ " +
+          esc(e.to.slice(0, 16).replace("T", " ")) +
+          " (한국 시각)</p></details>",
+      )
+      .join("") +
+    data.notices
+      .map(
+        (n) =>
+          "<details><summary>" +
+          esc(n.date) +
+          " " +
+          esc(n.title) +
+          "</summary>" +
+          esc(n.body?.replace(/<[^>]*>/g, "")) +
+          "</details>",
+      )
+      .join("")
+  );
+}
+function more() {
+  const setting = (label, k, opts) =>
+    row(
+      select(label, opts, prefs[k], (v) => {
+        prefs[k] = k === "walk" ? Number(v) : v;
+        if (k === "mode") mode = v;
+        if (k === "map") mapMode = v;
+        save();
+        theme();
+        render();
+      }),
+    );
+  return (
+    "<h1>더보기</h1>" +
+    btn("즐겨찾기 · 최근 검색 관리", () => go("관리"), "wide item") +
+    btn("운행 공지", () => go("공지"), "wide item") +
+    "<details><summary>이용 기록</summary>" +
+    prefs.history.map(esc).join("<br>") +
+    btn("기록 삭제", () => {
+      prefs.history = [];
+      save();
+      render();
+    }) +
+    "</details>" +
+    box(
+      setting("경로 기본값", "mode", modes) +
+        setting(
+          "환승 도보 추정(분)",
+          "walk",
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15],
+        ) +
+        setting("지도", "map", ["노선도", "지리"]) +
+        setting("테마", "theme", ["시스템", "라이트", "다크"]) +
+        setting("글자 크기", "size", ["기본", "크게"]),
+    ) +
+    btn(
+      prefs.alert ? "시스템 알림 끄기" : "시스템 알림 켜기",
+      async () => {
+        try {
+          prefs.alert =
+            !prefs.alert &&
+            !!window.Notification &&
+            (await Notification.requestPermission()) === "granted";
+        } catch {
+          prefs.alert = false;
+        }
+        save();
+        render();
+        if (!prefs.alert) notify("앱 안에서만 알립니다.");
+      },
+      "chip",
+    ) +
+    "<p>앱 실행 중에만 출발과 하차 접근을 알립니다. 백그라운드에서는 지연될 수 있습니다.</p><h2>서비스 소개</h2>가상 철도 NIMBY Rail 기반으로 한국 철도의 공식 실시간 서비스가 아닙니다.<p>원본 " +
+    esc(data.version) +
+    " · 생성 " +
+    new Date(data.updated).toLocaleString("ko-KR") +
+    " · " +
+    (navigator.onLine ? "온라인" : "오프라인") +
+    "</p>" +
+    (install
+      ? btn("앱 설치", () => install.prompt(), "primary")
+      : "브라우저 메뉴에서 홈 화면에 추가할 수 있습니다.") +
+    '<p><a href="https://github.com/copomok/NIMBYRAILMETRO/issues/new">오류 제보</a></p>'
+  );
+}
+window.addEventListener("resize", () => {
+  if (page === 1 && $("canvas")) draw();
+});
+let lastMinute = Math.floor(now());
+setInterval(() => {
+  const t = Date.now();
+  alarms = alarms.filter((a) => {
+    if (a.at > t) return true;
+    notify(a.label + " 임박");
+    queueMicrotask(persistRide);
+    return false;
+  });
+  if (guide?.boarded && !guide.warned?.includes(guide.i)) {
+    const l = guide.path[guide.i],
+      remain = l.a - (t - guide.start) / 60000;
+    if (remain <= 3 && remain >= 0) {
+      (guide.warned ??= []).push(guide.i);
+      notify(
+        l.stops.at(-1).n +
+          (guide.path[guide.i + 1] ? " 환승 준비" : " 하차 준비"),
+      );
+      persistRide();
+    }
+  }
+  if (lastMinute === Math.floor(now())) return;
+  if (schedule) updateRestrictions();
+  if (lastMinute > Math.floor(now()) && lastMinute > 1400) {
+    if (tracking) tracking += "@previous";
+    if (train && db)
+      train = db.trips.find((t) => t.id === train.id + "@previous") || train;
+  }
+  lastMinute = Math.floor(now());
+  if (tracking && db) {
+    const trip = db.trips.find((t) => t.id === tracking);
+    if (!trip || now() >= trip.s.at(-1).a) {
+      untrack();
+      notify("선택한 방향의 운행이 끝났습니다.");
+    }
+  }
+  if (page === "시간표" && !main.contains(document.activeElement)) {
+    const y = scrollY;
+    render();
+    scrollTo(0, y);
+  }
+  if (page === 1 && showLive) $("canvas")?.refresh();
+  if (
+    page === "안내" ||
+    ([0, 3, "역", "열차"].includes(page) &&
+      !main.contains(document.activeElement))
+  )
+    render();
+}, 5000);
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("./sw.js", { scope: "./", updateViaCache: "none" })
+    .catch(() => notify("오프라인 저장을 사용할 수 없습니다."));
+window.addEventListener("offline", () => {
+  tick();
+  notify("오프라인 · 저장된 시간표 사용");
+});
+window.addEventListener("online", () => {
+  tick();
+  notify("네트워크에 다시 연결되었습니다.");
+});

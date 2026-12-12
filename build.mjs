@@ -1,0 +1,124 @@
+import fs from "node:fs";
+import vm from "node:vm";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+const root = resolve(process.argv[2] || "../NIMBYRAILTABLE");
+const read = (f) => fs.readFileSync(resolve(root, f), "utf8");
+const context = vm.createContext({ console, setInterval: () => {} });
+context.window = context;
+const scripts = [
+  ...read("index.html").matchAll(/<script[^>]+src="(data\/[\w.-]+\.js)/g),
+].map((m) => m[1]);
+if (!scripts.includes("data/nimbi_rail_notices.js"))
+  throw Error("원본 로드 순서 확인 필요");
+for (const f of scripts) {
+  vm.runInContext(read(f), context, { filename: f });
+  if (f === "data/nimbi_incident_plan.js") break;
+}
+const { lines, schedule, geo, db, platforms, notices } = vm.runInContext(
+  "({lines:METRO_LINES,schedule:METRO_SCHED,geo:METRO_GEO,db:STATION_DB,platforms:METRO_PLATFORM_DIRECTIONS.lines,notices:NOTICES})",
+  context,
+);
+vm.runInContext(read("data/nimbi_pax.js"), context);
+const pax = vm.runInContext("STATION_PAX", context);
+const events = [];
+const source = context.NIMBI_INCIDENT;
+if (source) {
+  const { incident, rainShadow, rainPlan } = source;
+  for (const e of [incident, rainShadow]) {
+    if (!e) continue;
+    const approved = rainPlan?.id === e.id && rainPlan.status === "operational";
+    events.push({
+      id: e.id,
+      line: e.line,
+      between: e.between,
+      type: e.type,
+      from: e.occurredAt,
+      to: e.reopenedAt,
+      status: approved
+        ? "operational"
+        : e === incident
+          ? "operational"
+          : "record",
+    });
+  }
+}
+const stations = {};
+for (const l of lines) {
+  const e = schedule[l.name];
+  for (const n of new Set([
+    ...l.routes.flatMap((r) => r.stations),
+    ...l.stations,
+    ...(e?.s || []),
+  ])) {
+    const d = db[n] || db[n + "역"];
+    const s = (stations[n] ??= {
+      lines: [],
+      xy: d?.lon ? [d.lon, d.lat] : undefined,
+      platforms: d?.platforms,
+      pax: pax[n],
+    });
+    s.lines.push(l.name);
+  }
+  const g = geo[l.name];
+  if (g?.m.length === l.stations.length)
+    l.stations.forEach((n, i) => (stations[n].xy ??= g.m[i]));
+}
+const version = execFileSync(
+  "git",
+  ["-C", root, "rev-parse", "--short", "HEAD"],
+  { encoding: "utf8" },
+).trim();
+const updated = new Date().toISOString();
+fs.writeFileSync("services.json", JSON.stringify({ version, schedule }));
+fs.writeFileSync(
+  "network.json",
+  JSON.stringify({
+    version,
+    updated,
+    stations,
+    events,
+    lines,
+    platforms,
+    notices: notices
+      .filter((n) => n.cat !== "update")
+      .reverse()
+      .slice(0, 30),
+  }),
+);
+console.log(
+  version,
+  lines.length,
+  Object.keys(stations).length,
+  Object.values(stations).filter((s) => !s.xy).length,
+);
+// 데이터 또는 앱이 바뀌면 브라우저가 새 오프라인 묶음을 설치하도록 한다.
+const { createHash } = await import("node:crypto");
+const hash = createHash("sha256");
+for (const file of [
+  "network.json",
+  "services.json",
+  "index.html",
+  "app.js",
+  "core.mjs",
+  "worker.mjs",
+  "route.mjs",
+  "geometry.mjs",
+  "style.css",
+  "manifest.json",
+  "192.png",
+  "512.png",
+])
+  hash.update(fs.readFileSync(file));
+fs.writeFileSync(
+  "sw.js",
+  fs
+    .readFileSync("sw.template.js", "utf8")
+    .replace(/\n\/\/ build: .*/g, "")
+    .trimEnd() +
+    "\n// build: " +
+    hash.digest("hex") +
+    "\n",
+);

@@ -1,0 +1,680 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f7fc;
+  --paper: white;
+  --ink: #13213a;
+  --muted: #54647a;
+  --line: #dce4f0;
+  --blue: #1057dc;
+  --wash: #e7f0ff;
+  --alert: #ae4100;
+}
+:root[data-theme="다크"] {
+  color-scheme: dark;
+  --bg: #08111b;
+  --paper: #111c2c;
+  --ink: #edf4ff;
+  --muted: #abbbd1;
+  --line: #2c3c54;
+  --blue: #75b6ff;
+  --wash: #19325b;
+  --alert: #ffb27a;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: auto;
+  max-width: 780px;
+  color: var(--ink);
+  background: var(--bg);
+  font:
+    1rem/1.5 "Noto Sans KR",
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+header,
+nav,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  padding: 20px 16px 12px;
+  font-size: 1.06rem;
+  letter-spacing: -0.04em;
+}
+em,
+a,
+.on,
+strong {
+  color: var(--blue);
+  font-style: normal;
+}
+small,
+p {
+  color: var(--muted);
+}
+small {
+  font-size: 0.82rem;
+}
+#clock,
+.end {
+  margin-left: auto;
+}
+main {
+  padding: 0 16px calc(108px + env(safe-area-inset-bottom));
+}
+aside {
+  padding: 0 16px;
+  color: var(--alert);
+}
+nav {
+  position: fixed;
+  bottom: 0;
+  width: 100%;
+  max-width: 780px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+  gap: 0;
+  z-index: 3;
+}
+nav button {
+  flex: 1;
+  padding: 4px 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+svg {
+  display: block;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button,
+input,
+select {
+  min-width: 0;
+  max-width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 46px;
+}
+button,
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+button {
+  text-align: center;
+}
+button:hover,
+button:active,
+.chip {
+  background: var(--wash);
+  color: var(--blue);
+}
+input,
+select,
+.box {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+input {
+  width: 100%;
+}
+.box {
+  border-radius: 16px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.primary {
+  background: #1057dc;
+  color: white;
+}
+.wide {
+  display: block;
+  width: 100%;
+}
+.search {
+  background: var(--paper);
+  border: 2px solid var(--blue);
+  text-align: left;
+  padding: 16px;
+  color: var(--muted);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.search svg {
+  margin: 0;
+  color: var(--blue);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 12px 0;
+}
+h1 {
+  font-size: 1.55rem;
+}
+h2 {
+  font-size: 1.13rem;
+  margin-top: 24px;
+}
+h3 {
+  font-size: 1rem;
+}
+.row {
+  flex-wrap: wrap;
+}
+.grow {
+  flex: 1;
+}
+.item {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  text-align: left;
+}
+.item:last-child {
+  border: 0;
+}
+.tag {
+  display: inline-block;
+  font-size: 0.86rem;
+  border-left: 5px solid var(--c);
+  padding: 0 6px;
+  margin: 3px 2px;
+  font-weight: 700;
+}
+.num {
+  font-size: 1.4rem;
+  font-weight: 750;
+}
+.rail {
+  padding-left: 16px;
+  border-left: 5px solid var(--c);
+  margin: 12px 0;
+}
+summary {
+  padding: 12px 0;
+}
+.bar {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+  margin: 12px 0;
+}
+.bar i {
+  border-radius: 8px;
+}
+.panel {
+  position: sticky;
+  bottom: 88px;
+  background: var(--paper);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+canvas {
+  width: 100%;
+  height: 52dvh;
+  touch-action: none;
+  background: var(--paper);
+  border-radius: 16px;
+}
+.lanes {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.lanes > * {
+  min-width: 0;
+}
+.lanes > b {
+  text-align: center;
+  border-left: 4px solid var(--c);
+  padding: 12px 4px;
+  max-width: 7em;
+}
+.lanes button {
+  font-size: 0.85rem;
+  padding: 4px;
+}
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--blue);
+}
+@media (max-width: 360px) {
+  main {
+    padding-inline: 10px;
+  }
+  header {
+    font-size: 0.9rem;
+  }
+  .box {
+    padding: 8px;
+  }
+}
+@media (min-width: 800px) {
+  canvas {
+    height: 60dvh;
+  }
+}
+input[type="time"] {
+  min-width: min(100%, 9rem);
+}
+/* 시간표와 경로 상세는 노선색과 정차 순서 중심으로 구성한다. */
+body:is(
+  [data-view="열차"],
+  [data-view="시간표"],
+  [data-view="결과"],
+  [data-view="1"]
+) {
+  background: var(--paper);
+}
+body:is(
+    [data-view="열차"],
+    [data-view="시간표"],
+    [data-view="결과"],
+    [data-view="1"]
+  )
+  header {
+  display: none;
+}
+body:is([data-view="열차"], [data-view="시간표"], [data-view="1"]) main {
+  padding-inline: 0;
+}
+.sheetTitle,
+.stationBand,
+.tripHead {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  align-items: center;
+  text-align: center;
+  min-height: 58px;
+  border-bottom: 1px solid var(--line);
+}
+.sheetTitle {
+  font-size: 1.06rem;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+}
+.sheetTitle button:first-child {
+  font: 2rem/1 sans-serif;
+}
+.sheetTitle button:last-child {
+  font-size: 0.88rem;
+}
+.night {
+  background: #182031;
+  color: white;
+  font-weight: 400;
+}
+.stationBand {
+  grid-template-columns: 1fr 2fr 1fr;
+  background: var(--rail);
+  color: var(--railText, #fff);
+  min-height: 52px;
+}
+.stationBand b {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 7px;
+  border-radius: 32px;
+}
+.stationBand button {
+  font-size: 0.9rem;
+  padding: 4px;
+}
+.duo {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+.duo > div + div {
+  border-left: 1px solid var(--line);
+}
+.duo small {
+  display: block;
+}
+.arrivals {
+  padding: 12px 0;
+}
+.arrivals > div {
+  padding: 0 12px;
+}
+.arrivals button {
+  display: block;
+  min-height: 32px;
+  padding: 3px 0;
+  font-weight: 400;
+  text-align: left;
+  font-size: 0.95rem;
+}
+.arrivals em {
+  color: var(--blue);
+}
+.filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg);
+  padding: 4px 12px;
+  font-size: 0.88rem;
+  gap: 8px;
+}
+.filters label:first-child {
+  flex: 1;
+  min-width: 0;
+  font-size: 0;
+}
+.filters select {
+  font-size: 0.9rem;
+  max-width: 100%;
+}
+.filters input {
+  min-height: auto;
+  width: 19px;
+  height: 19px;
+  vertical-align: middle;
+}
+.filters label:last-child {
+  padding: 10px 0;
+}
+.headings {
+  text-align: center;
+  background: var(--paper);
+  position: sticky;
+  top: 58px;
+  z-index: 1;
+}
+.headings > div {
+  padding: 8px 0;
+}
+.hour {
+  scroll-margin-top: 130px;
+}
+.hour button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-weight: 400;
+  border-radius: 0;
+  padding: 6px 8px 6px 16px;
+  position: relative;
+  line-height: 1.4;
+}
+.hour small {
+  font-size: 0.92rem;
+}
+.express {
+  color: #e44956;
+  font-size: 0.92em;
+}
+.origin:before {
+  content: "•";
+  color: #b06ae3;
+  position: absolute;
+  left: 4px;
+}
+.upcoming {
+  background: color-mix(in srgb, var(--paper), #53caff 14%);
+  color: var(--blue);
+}
+.jumps {
+  position: fixed;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  right: max(10px, 50vw - 378px);
+  display: grid;
+  gap: 8px;
+}
+.jumps button {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 5px #0002;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  line-height: 1.15;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+}
+.legend {
+  text-align: right;
+  padding: 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.tripHead {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  min-height: 80px;
+}
+.tripHead b {
+  font-size: 1.2rem;
+  font-weight: 500;
+}
+.tripHead small {
+  margin: 0 8px;
+  color: var(--muted);
+}
+.tripMeta,
+body[data-view="열차"] main > .row {
+  text-align: center;
+  justify-content: center;
+  font-size: 0.86rem;
+  padding: 6px 8px;
+}
+.tripStops button {
+  display: grid;
+  width: 100%;
+  align-items: center;
+  grid-template-columns: 1fr 10px 1fr;
+  border-radius: 0;
+  min-height: 54px;
+  padding: 0;
+  font-weight: 400;
+  font-size: 1.04rem;
+}
+.tripStops i {
+  background: var(--rail);
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.tripStops i:after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--paper);
+  border-radius: 50%;
+}
+.tripStops time {
+  text-align: left;
+  padding-left: 16%;
+  color: var(--muted);
+}
+.tripStops .upcoming time {
+  color: inherit;
+}
+.resultTabs,
+.times {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.resultTabs {
+  margin: 0 -10px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+}
+.resultTabs button {
+  padding: 8px;
+  font-size: 0.9rem;
+  border-radius: 0;
+  font-weight: 500;
+  color: var(--muted);
+}
+.resultTabs .active {
+  border-bottom: 2px solid currentColor;
+  color: var(--ink);
+}
+.summary {
+  padding-top: 8px;
+}
+.summary b {
+  font-size: 2.1rem;
+  font-weight: 500;
+}
+.times {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  margin: 16px 0 10px;
+}
+.times button {
+  flex: 1;
+  font-weight: 400;
+  padding: 6px;
+  border-radius: 0;
+}
+.times button + button {
+  border-left: 1px solid var(--line);
+}
+#timeline h2 {
+  font-size: 1rem;
+  margin: 8px 0;
+}
+.leg > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 4rem 2.2rem 1fr;
+}
+.leg > div button {
+  text-align: left;
+  font-size: 1.13rem;
+  padding-left: 12px;
+}
+.leg i {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--rail);
+  color: var(--railText, #fff);
+  width: 2.2rem;
+  height: 2.2rem;
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.leg section,
+.walk {
+  margin: -7px 0 -7px 4.9rem;
+  border-left: 0.4rem solid var(--rail);
+  padding: 4px 0 12px 26px;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.leg summary {
+  color: var(--ink);
+}
+.walk {
+  border-left: 0.4rem dotted var(--line);
+  padding-block: 16px;
+}
+#timeline > .row {
+  margin: 12px 0;
+  justify-content: space-around;
+}
+#timeline > .primary {
+  border-radius: 30px;
+}
+.mapTop {
+  display: flex;
+  padding: 8px;
+  align-items: center;
+  gap: 8px;
+}
+.mapTop .search {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 10px;
+  border-radius: 4px;
+  font-weight: 400;
+}
+.mapTools {
+  background: #263141;
+  color: white;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 4px;
+}
+.mapTools label {
+  min-width: 0;
+  font-size: 0;
+  flex: 1;
+}
+.mapTools select {
+  font-size: 0.9rem;
+  color: white;
+  background: #263141;
+  border: 0;
+  padding: 4px;
+}
+.mapTools button {
+  font-size: 0.85rem;
+  padding: 5px;
+  color: white;
+  background: transparent;
+}
+body[data-view="1"] canvas {
+  height: calc(100dvh - 246px - env(safe-area-inset-bottom));
+  min-height: 300px;
+  border-radius: 0;
+}
+body[data-view="1"] main > small {
+  display: block;
+  padding: 0 12px;
+}
+body[data-view="1"] main > .row {
+  justify-content: center;
+}
+body[data-view="1"] .panel {
+  position: fixed;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  width: min(100%, 780px);
+  box-shadow: 0 -4px 18px #16253a1c;
+}
+.sr {
+  position: absolute;
+  clip-path: inset(50%);
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
+}
+.disruption {
+  background: var(--wash);
+  padding: 12px;
+  color: var(--alert);
+  border-left: 4px solid currentColor;
+}
