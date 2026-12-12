@@ -1,5 +1,5 @@
 // 기존 앱이 Cache Storage의 다른 캐시를 지우므로 독립 DB에 원자적으로 보관.
-const version = "2026121203";
+const version = "2026121204";
 const assets = [
   "./",
   "index.html",
@@ -13,6 +13,7 @@ const assets = [
   "route.mjs",
   "geometry.mjs",
   "network.json",
+  "tracks.json",
   "services.json",
 ];
 const store = new Promise((resolve, reject) => {
@@ -57,7 +58,13 @@ self.onfetch = (e) => {
         const req = db
           .transaction("files")
           .objectStore("files")
-          .get(e.request.url);
+          .get(
+            e.request.mode === "navigate" &&
+              new URL(e.request.url).pathname ===
+                new URL(self.registration.scope).pathname
+              ? self.registration.scope
+              : e.request.url,
+          );
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
@@ -67,4 +74,4 @@ self.onfetch = (e) => {
     })(),
   );
 };
-// build: 64a1ad1fff62aebb04dc9656692424edd5351737b51c7adb2e15f7dce1c3950b
+// build: d989fe5197ac9859580c3119d1fc57af7a1f00a6a4c540eb146b8b3ca15f296a
