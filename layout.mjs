@@ -155,46 +155,139 @@ export function diagram(lines) {
     }
   }
   const out = Object.fromEntries(all.map((p) => [p.n, [p.x, p.y]]));
+  const fixed = new Set();
+  function align(base, reference, coords) {
+    if (!out[base]) return;
+    const [x, y] = out[base];
+    for (const [n, [u, v]] of Object.entries(coords)) {
+      const a = x + u - reference[0],
+        b = y + v - reference[1];
+      if (out[n] && Math.hypot(out[n][0] - a, out[n][1] - b) < 12) {
+        out[n] = [a, b];
+        fixed.add(n);
+      }
+    }
+  }
+  align("전주", [221, 639], {
+    논산: [221, 542],
+    남논산: [221, 550],
+    연무: [221, 559],
+    여산: [221, 578],
+    봉동: [221, 598],
+    송원: [221, 618],
+    전주: [221, 639],
+    강변: [221, 665],
+    중인: [221, 671],
+    익산: [189, 618],
+    중앙: [194, 613],
+    남중: [199, 608],
+    영등: [209, 598],
+    부송: [213, 598],
+    익산산단: [217, 598],
+    둔산공원: [229, 598],
+    삼례: [200, 618],
+    팔복: [215, 633],
+  });
+  align("김포공항", [160, 136], {
+    임진강: [164, 70],
+    문산: [164, 78],
+    월롱: [156, 78],
+    덕은: [156, 83],
+    금릉: [156, 88],
+    운정: [156, 92],
+    야당: [156, 96],
+    탄현: [160, 100],
+    일산: [164, 100],
+    풍산: [168, 104],
+    백마: [168, 110],
+    "내곡(고양)": [168, 114],
+    능곡: [168, 120],
+    행신: [172, 124],
+    화전: [176, 124],
+    수색: [182, 130],
+    금촌: [161, 83],
+    와동: [152, 92],
+    남운정: [148, 96],
+    서일산: [144, 100],
+    교하: [144, 94],
+    킨텍스: [154, 110],
+    마두: [160, 110],
+    덕양: [177, 110],
+    삼송: [183, 110],
+    고양종합운동장: [149, 100],
+    주엽: [153, 100],
+    일산호수공원: [157, 104],
+    백석: [164, 114],
+    화정: [177, 114],
+    고양중앙로: [177, 119],
+    원당: [177, 104],
+    관산: [183, 98],
+    강화: [119, 91],
+    "월곶(김포)": [124, 96],
+    통진: [130, 102],
+    구래: [136, 108],
+    장기감정: [142, 114],
+    북변: [148, 120],
+    풍무: [148, 126],
+    장기노오지: [154, 132],
+    김포공항: [160, 136],
+    방화: [166, 130],
+    송정: [164, 140],
+    신월: [168, 144],
+    화곡: [174, 138],
+    등촌: [176, 136],
+    목동: [180, 140],
+    선유도: [184, 144],
+    당산: [188, 148],
+    신등촌: [170, 136],
+    우장산: [170, 138],
+    신화곡: [174, 144],
+    신월중앙: [174, 150],
+    월정: [168, 150],
+  });
   // 도심 환승 구역은 역 순서에 맞춰 별도 안내도 격자를 작성한다.
   // 일반 노선도에서만 쓰며 동명이역이나 추가 역과 충돌하면 자동 배치를 유지한다.
   if (out.서울) {
     const [x, y] = out.서울;
     const core = {
+      남목동: [-24, 3],
+      연서공원: [-15, -21],
+      사당: [4, 33],
       충정로: [0, -6],
       무악: [0, -12],
       홍제: [-4, -16],
       종로1가: [4, -4],
-      종로5가: [8, -8],
-      장신대: [12, -12],
-      청량리: [21, -12],
-      장충: [9, -3],
-      신당: [14, -3],
-      명동: [5, 0],
-      한남: [9, 2],
+      종로5가: [9, -9],
+      장신대: [11, -11],
+      청량리: [21, -11],
+      장충: [9, -6],
+      신당: [11, -6],
+      명동: [3, 0],
+      한남: [9, 1],
       한강진: [9, 7],
       서빙고: [9, 12],
-      반포: [9, 17],
-      후암: [0, 6],
-      이태원: [3, 9],
-      녹사평: [5, 7],
-      이촌: [-2, 12],
+      반포: [9, 16],
+      후암: [0, 7],
+      이태원: [2, 9],
+      녹사평: [4, 7],
+      이촌: [-1, 13],
       한강로: [-7, 7],
       노량진: [-15, 12],
       동노량진: [-7, 12],
-      공덕: [-6, -1],
+      공덕: [-7, 0],
       노고산: [-10, -3],
-      효창: [-6, 3],
-      남가좌: [-11, -11],
+      효창: [-7, 3],
+      남가좌: [-12, -12],
       연희: [-6, -6],
-      동소문: [8, -16],
-      종암: [15, -16],
-      안암: [15, -9],
+      동소문: [9, -16],
+      종암: [16, -16],
+      안암: [16, -8],
       도선: [21, -6],
-      황학: [19, -4],
+      황학: [18, -6],
       남금호: [18, 1],
       압구정: [14, 5],
-      논현: [14, 12],
-      청담: [20, 6],
+      논현: [14, 11],
+      청담: [19, 6],
       경일: [21, 4],
       성수: [24, 4],
       서자양: [30, 4],
@@ -217,23 +310,27 @@ export function diagram(lines) {
       잠실새내: [30, 19],
       잠실: [33, 19],
       역삼: [20, 26],
-      도곡: [20, 31],
+      도곡: [20, 30],
       삼전: [28, 26],
       일원: [28, 33],
       가락: [35, 25],
       복정: [35, 31],
       개롱: [40, 25],
-      서초: [13, 30],
-      남양재: [13, 38],
+      서초: [12, 30],
+      남양재: [12, 38],
     };
     const trial = { ...out };
     for (const [n, [u, v]] of Object.entries(core))
       if (out[n] && Math.hypot(out[n][0] - x - u, out[n][1] - y - v) < 14)
         trial[n] = [x + u, y + v];
     if (new Set(Object.values(trial).map(String)).size === all.length)
-      return trial;
+      return straighten(
+        trial,
+        lines,
+        new Set([...fixed, ...Object.keys(core)]),
+      );
   }
-  return out;
+  return straighten(out, lines, fixed);
 }
 
 // 전체 안내도의 경로를 한 번 계산한다. 지역·노선 필터를 바꿔도 꺾이는 위치는 동일하다.
@@ -306,7 +403,7 @@ export function diagramPaths(lines, layout) {
       chosen,
       slots;
     for (const path of paths) {
-      let score = (path.length - 2) * (direct ? 17 : 4);
+      let score = (path.length - 2) * (direct ? 200 : 32);
       const cells = [];
       for (let i = 1; i < path.length; i++) {
         const [x, y] = path[i - 1],
@@ -314,7 +411,7 @@ export function diagramPaths(lines, layout) {
           h = u - x,
           k = v - y,
           len = Math.hypot(h, k);
-        if (len < 2) score += 2;
+        if (len < 2) score += 300;
         for (const [m, n] of nearby) {
           const t = Math.max(
             0,
@@ -331,7 +428,7 @@ export function diagramPaths(lines, layout) {
             Math.round(2 * y + ((2 * j + 1) * k) / count),
             Math.sign(h * k),
           ].join();
-          if (occupied.has(cell)) score += 50;
+          if (occupied.has(cell)) score += 14;
           cells.push(cell);
         }
       }
@@ -358,4 +455,125 @@ export function diagramPaths(lines, layout) {
     result[key] = chosen;
   }
   return result;
+}
+// 역 쌍별 정렬 후에도 남는 한두 칸짜리 계단을 노선 전체에서 줄인다.
+// 같은 축을 공유하는 연속 구간을 함께 옮겨 개별 역 이동의 한계를 보완한다.
+function straighten(layout, lines, fixed) {
+  const names = Object.keys(layout);
+  const origin = structuredClone(layout);
+  const edges = [...diagramSegments(lines).values()].map((e) => [e.a, e.b]);
+  const triples = [];
+  for (const line of lines)
+    for (const { stations: s } of line.routes)
+      for (let i = 2; i < s.length; i++) triples.push(s.slice(i - 2, i + 1));
+  const adjacent = new Map(names.map((n) => [n, []]));
+  for (const [a, b] of edges) {
+    adjacent.get(a).push(b);
+    adjacent.get(b).push(a);
+  }
+  const axes = [
+    [1, 0],
+    [0, 1],
+    [1, 1],
+    [1, -1],
+  ];
+  const axis = (n, [u, v]) => layout[n][0] * u + layout[n][1] * v;
+  function improve(group, range) {
+    if (group.some((n) => fixed.has(n))) return;
+    const has = new Set(group);
+    const links = edges.filter(([a, b]) => has.has(a) !== has.has(b));
+    const turns = triples.filter(
+      (t) => t.some((n) => has.has(n)) && !t.every((n) => has.has(n)),
+    );
+    const near = group.map((n) => {
+      const [x, y] = layout[n];
+      return [
+        n,
+        names.filter(
+          (k) =>
+            !has.has(k) &&
+            Math.abs(layout[k][0] - x) < 10 &&
+            Math.abs(layout[k][1] - y) < 10,
+        ),
+      ];
+    });
+    const start = group.map((n) => layout[n]);
+    function cost(dx, dy) {
+      let c = 0;
+      for (let i = 0; i < group.length; i++) {
+        const [n, others] = near[i],
+          x = start[i][0] + dx,
+          y = start[i][1] + dy;
+        layout[n] = [x, y];
+        const shift = (origin[n][0] - x) ** 2 + (origin[n][1] - y) ** 2;
+        c += shift * 0.65;
+        if (shift > 49) c += 1000;
+        for (const k of others) {
+          const [u, v] = layout[k],
+            d = (x - u) ** 2 + (y - v) ** 2;
+          if (d < 16) c += (16 - d) * 6;
+          if (d < 6) c += 5000;
+        }
+      }
+      for (const [a, b] of links) {
+        const [x, y] = layout[a],
+          [u, v] = layout[b];
+        const h = Math.abs(x - u),
+          k = Math.abs(y - v),
+          err = Math.min(h, k, Math.abs(h - k));
+        if (err) c += 38 + (err === 1 ? 65 : 0);
+        const len = Math.hypot(h, k),
+          prior = Math.hypot(
+            origin[a][0] - origin[b][0],
+            origin[a][1] - origin[b][1],
+          );
+        c += 0.35 * (len - prior) ** 2;
+      }
+      for (const [a, b, d] of turns) {
+        const [x, y] = layout[a],
+          [u, v] = layout[b],
+          [m, n] = layout[d];
+        const cosine =
+          ((u - x) * (m - u) + (v - y) * (n - v)) /
+          (Math.hypot(u - x, v - y) * Math.hypot(m - u, n - v) || 1);
+        c +=
+          Math.max(0, 0.48 - cosine) * 75 +
+          24 * (1 - cosine) +
+          (cosine < 0.99999 ? 9 : 0);
+      }
+      return c;
+    }
+    let best = cost(0, 0),
+      bx = 0,
+      by = 0;
+    for (let x = -range; x <= range; x++)
+      for (let y = -range; y <= range; y++) {
+        const c = cost(x, y);
+        if (c < best) {
+          best = c;
+          bx = x;
+          by = y;
+        }
+      }
+    cost(bx, by);
+  }
+  for (let round = 0; round < 4; round++) {
+    for (const n of names) improve([n], round === 0 ? 4 : 2);
+    for (const direction of axes) {
+      const seen = new Set();
+      for (const n of names) {
+        if (seen.has(n)) continue;
+        const chain = [n];
+        seen.add(n);
+        for (const p of chain)
+          for (const k of adjacent.get(p))
+            if (!seen.has(k) && axis(k, direction) === axis(p, direction)) {
+              seen.add(k);
+              chain.push(k);
+            }
+        if (chain.length > 1) improve(chain, 2);
+      }
+    }
+  }
+  return layout;
 }

@@ -403,3 +403,37 @@ test("선릉부터 잠실까지 강서선이 역 순서대로 직진한다", () 
     assert.ok(points[i][0] > points[i - 1][0]);
   }
 });
+test("전체 노선도의 짧은 계단과 장애물이 없는 직선 구간의 우회를 방지한다", () => {
+  const stations = Object.values(data.layout);
+  for (const [key, path] of Object.entries(data.paths)) {
+    const [x, y] = path[0],
+      [u, v] = path.at(-1);
+    if (path.length <= 2) continue;
+    for (let i = 1; i < path.length; i++) {
+      const [a, b] = path[i - 1],
+        [m, n] = path[i];
+      assert.ok(Math.hypot(m - a, n - b) >= 2, key);
+    }
+    if (x === u || y === v || Math.abs(u - x) === Math.abs(v - y)) {
+      assert.ok(
+        stations.some(
+          ([a, b]) =>
+            (a - x) * (v - y) === (b - y) * (u - x) &&
+            (a - x) * (a - u) + (b - y) * (b - v) < 0,
+        ),
+        key,
+      );
+    }
+  }
+});
+test("전북선과 익산선의 연속 역을 한 축에 정렬한다", () => {
+  for (const [axis, route] of [
+    [0, "논산 남논산 연무 여산 봉동 송원 전주 강변 중인"],
+    [1, "영등 부송 익산산단 봉동 둔산공원"],
+  ]) {
+    const stops = route.split(" ");
+    assert.equal(new Set(stops.map((n) => data.layout[n][axis])).size, 1);
+    for (let i = 1; i < stops.length; i++)
+      assert.equal(data.paths[segmentKey(stops[i - 1], stops[i])].length, 2);
+  }
+});
