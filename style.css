@@ -1130,20 +1130,6 @@ body[data-view="1"] .panel {
   padding: 16px;
   box-shadow: 0 -4px 32px #111d451c;
 }
-body[data-view="역"] main > h2 {
-  font-size: 1.3rem;
-}
-body[data-view="역"] .box > .row:first-child {
-  font-weight: 700;
-}
-body[data-view="역"] .item strong {
-  font-size: 1.04rem;
-}
-body[data-view="역"] .item small {
-  display: block;
-  margin-top: 4px;
-  font-weight: 450;
-}
 body[data-view="2"] .box {
   padding: 16px;
 }
@@ -1343,8 +1329,7 @@ h2:has(svg) {
   margin: 0;
   flex-shrink: 0;
 }
-.distance,
-.countdown {
+.distance {
   float: right;
   font-weight: 800;
 }
@@ -1390,20 +1375,6 @@ body[data-view="3"] .mast + .row,
 }
 body[data-view="역"] .box > .row button:last-child {
   margin-left: auto;
-}
-body[data-view="역"] .box:has(.countdown) > .row {
-  border-bottom: 1px solid var(--line);
-}
-body[data-view="역"] .box:has(.countdown) > .on {
-  width: 100%;
-  background: var(--bg);
-}
-body[data-view="역"] .item time {
-  color: var(--muted);
-  font-size: 0.87rem;
-}
-#info summary {
-  color: var(--muted);
 }
 #info {
   padding-block: 0;
@@ -1796,4 +1767,179 @@ body[data-view="안내"] .mast .tag {
 .shared b {
   display: block;
   margin: 6px 0;
+}
+/* 역별 도착 정보 */
+.lineBoard {
+  background: var(--paper);
+  border-radius: 18px;
+  box-shadow: var(--shade);
+  margin: 12px 0;
+  overflow: hidden;
+}
+.boardTitle,
+.direction,
+.panelHead,
+.lineChoices {
+  display: flex;
+  align-items: center;
+}
+.boardTitle {
+  justify-content: space-between;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.boardTitle .tag {
+  font-size: 1rem;
+  padding: 5px 12px;
+}
+.boardTitle button {
+  font-size: 0.87rem;
+}
+.directions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+}
+.side {
+  background: var(--paper);
+  padding: 0 12px 10px;
+}
+.side:only-child {
+  grid-column: 1/-1;
+}
+.direction button {
+  padding: 0;
+  text-align: left;
+  font-size: 0.92rem;
+  flex: 1;
+}
+.direction button.on {
+  font-size: 1.25rem;
+  flex: 0 0 40px;
+  text-align: center;
+  margin-right: -8px;
+}
+.side .imminent,
+.side .following {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0 2px 10px;
+  font-size: 0.93rem;
+}
+.imminent strong {
+  font-size: 1.34rem;
+  letter-spacing: -0.04em;
+  display: block;
+}
+.imminent span {
+  display: block;
+  margin: 2px 0 5px;
+}
+.imminent small,
+.following time {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 450;
+  line-height: 1.55;
+}
+.side .following {
+  display: flex;
+  gap: 3px 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding: 9px 2px 0;
+  font-size: 0.85rem;
+}
+.side em {
+  font-size: 0.83em;
+  color: var(--alert);
+}
+body[data-view="1"] .panel {
+  padding: 8px 12px 12px;
+  max-height: 55dvh;
+  overflow: auto;
+}
+.panelHead {
+  justify-content: space-between;
+  gap: 6px;
+}
+.panelHead > button {
+  flex: none;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.lineChoices {
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+.lineChoices button {
+  padding: 2px;
+  min-height: 42px;
+}
+.lineChoices .chosenLine .tag {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.panel .stationBand {
+  margin: 4px -12px 10px;
+  padding: 6px;
+  grid-template-columns: 1fr 1.3fr 1fr;
+  border: 0;
+}
+.stationBand button {
+  width: 100%;
+}
+.stationBand b {
+  font-size: 1.08rem;
+}
+.panelActions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+.panelActions button {
+  padding: 6px;
+}
+@media (max-width: 360px) {
+  .side {
+    padding-inline: 8px;
+  }
+  .direction button {
+    font-size: 0.82rem;
+  }
+  .imminent small {
+    font-size: 0.74rem;
+  }
+}
+
+.arrivalTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 20px 0 0;
+}
+.arrivalTitle h2 {
+  margin: 0;
+  font-size: 1.22rem;
+}
+.arrivalTitle small {
+  font-size: 0.76rem;
+}
+.stationSchedule {
+  padding: 4px 0;
+}
+#info summary span {
+  color: var(--ink);
+  margin-right: 8px;
+}
+#info summary small {
+  font-weight: 400;
 }

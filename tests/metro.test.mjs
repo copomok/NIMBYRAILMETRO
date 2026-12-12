@@ -437,3 +437,47 @@ test("전북선과 익산선의 연속 역을 한 축에 정렬한다", () => {
       assert.equal(data.paths[segmentKey(stops[i - 1], stops[i])].length, 2);
   }
 });
+
+import { stationNeighbors, stationBoards } from "../geometry.mjs";
+test("노선별 방면 묶음은 급행과 일반을 합치고 모든 출발편을 한 번씩 표시한다", () => {
+  const lines = Object.fromEntries(data.lines.map((l) => [l.name, l]));
+  for (const [n, list] of db.byStation) {
+    const seen = new Set();
+    for (const [name, sides] of stationBoards(lines, n, list)) {
+      for (const departures of sides.values()) {
+        let last = -Infinity;
+        for (const entry of departures) {
+          assert.equal(entry.trip.line, name);
+          assert.ok(entry.d >= last && !seen.has(entry));
+          last = entry.d;
+          seen.add(entry);
+        }
+      }
+    }
+    assert.equal(seen.size, list.length);
+  }
+  const line = { routes: [{ stations: ["가", "나", "다"] }] };
+  const entries = ["나", "다"].map((next) => ({
+    trip: { line: "본선" },
+    next,
+  }));
+  assert.deepEqual(
+    stationBoards({ 본선: line }, "가", entries).get("본선").get("나"),
+    entries,
+  );
+});
+test("노선도에서 종점, 순환선, 지선의 인접역을 구분한다", () => {
+  const routes = [
+    { stations: ["가", "나", "다"] },
+    { stations: ["가", "나", "라"] },
+  ];
+  assert.deepEqual(stationNeighbors({ routes }, "가"), [[], ["나"]]);
+  assert.deepEqual(stationNeighbors({ routes }, "나"), [["가"], ["다", "라"]]);
+  assert.deepEqual(
+    stationNeighbors(
+      { routes: [{ stations: ["가", "나", "다", "가"] }] },
+      "가",
+    ),
+    [["다"], ["나"]],
+  );
+});

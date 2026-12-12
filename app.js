@@ -21,6 +21,8 @@ function nav(i) {
 }
 nav(0);
 import {
+  stationBoards,
+  stationNeighbors,
   exitLanes,
   parallelPath,
   diagramSegments,
@@ -142,7 +144,9 @@ function recent(n) {
   prefs.recent = [n, ...prefs.recent.filter((x) => x !== n)].slice(0, 16);
   save();
 }
-function openStation(n) {
+let preferredLine = "";
+function openStation(n, preferred = "") {
+  preferredLine = preferred;
   station = n;
   group = "";
   expressOnly = false;
@@ -176,10 +180,19 @@ function setStop(t, n) {
   results = [];
   go(2);
 }
-function star(key) {
+function star(key, compact = false) {
   const on = prefs.fav.includes(key);
   return btn(
-    on ? "★ 저장됨" : "☆ 저장",
+    compact
+      ? (on ? "★" : "☆") +
+          "<span class=sr>" +
+          esc(key.split("|").at(-1)) +
+          " 방면 " +
+          (on ? "저장 해제" : "저장") +
+          "</span>"
+      : on
+        ? "★ 저장됨"
+        : "☆ 저장",
     () => {
       prefs.fav = on ? prefs.fav.filter((x) => x !== key) : [...prefs.fav, key];
       save();
@@ -297,9 +310,13 @@ function favorites(edit = false) {
           f = () => viewLine(n);
         } else if (!stations[n]) return "";
         else if (l) {
-          const a = db?.byStation
-            .get(n)
-            ?.find((x) => x.trip.line === l && x.next === next && x.d >= now());
+          const sides = boardsAt(n).get(l);
+          const a = (
+            sides?.get(next) ??
+            db?.byStation
+              .get(n)
+              ?.filter((x) => x.trip.line === l && x.next === next)
+          )?.find((x) => x.d >= now());
           label +=
             tag(l) +
             esc(next) +
@@ -680,20 +697,59 @@ function plat(t, i) {
     p = platform(data.platforms, t.line, n, t.s[i + 1]?.n);
   return p ? p + "번 승강장" : "승강장 미제공";
 }
-function groups() {
-  const out = {};
-  for (const a of db?.byStation.get(station) || []) {
-    const key = a.trip.line + " · " + a.next + " 방면";
-    (out[key] ??= []).push(a);
+const boardKey = (name, dir) => name + " · " + dir + " 방면";
+function boardsAt(n) {
+  const boards = stationBoards(lines, n, db?.byStation.get(n) || []);
+  const order = [preferredLine, ...stations[n].lines];
+  for (const [name, sides] of boards) {
+    const dirs = stationNeighbors(lines[name], n).flat();
+    const rank = (k) => (dirs.includes(k) ? dirs.indexOf(k) : dirs.length);
+    boards.set(name, new Map([...sides].sort(([a], [b]) => rank(a) - rank(b))));
   }
-  return out;
+  return new Map(
+    [...boards].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)),
+  );
 }
-function trainLink(t, i, d) {
-  const pos = position(t, now());
+function showTable(name, dir) {
+  group = boardKey(name, dir);
+  expressOnly = false;
+  go("시간표");
+}
+function arrivalButton({ trip: t, i, d }, time, compact) {
+  const remaining = t.s[i].a - time;
+  const wait = remaining <= 0 ? "정차 중" : Math.ceil(remaining) + "분 후";
+  const dest =
+    ring(t) + esc(t.dest) + "행" + (t.cls ? " <em>" + grade(t) + "</em>" : "");
+  const pos = position(t, time);
+  const status = pos
+    ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state
+    : "운행 전";
   return btn(
-    `<strong class=countdown>${left(d)}</strong><time>${clock(d)}</time>　${ring(t)}${esc(t.dest)}행 ${grade(t)}<br><small>도착 ${clock(t.s[i].a)} · ${plat(t, i)} · ${pos ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state : "운행 전"}</small>`,
+    compact
+      ? `<span>${dest}</span><time>${clock(d)} 출발</time>`
+      : `<strong>${wait}</strong><span>${dest}</span><small>${clock(t.s[i].a)} 도착 · ${plat(t, i)}</small><small>${status}</small>`,
     () => openTrain(t, i),
-    "item wide",
+    compact ? "following" : "imminent",
+  );
+}
+function arrivals(n) {
+  const boards = boardsAt(n),
+    time = now();
+  return (
+    [...boards]
+      .map(([name, sides]) => {
+        const directions = [...sides]
+          .map(([dir, list]) => {
+            const next = list.filter((a) => a.d >= time).slice(0, 2);
+            return `<section class=side>
+ <div class=direction>${btn(esc(dir) + " 방면", () => showTable(name, dir))}${star(["역", n, name, dir].join("|"), true)}</div>
+ ${next.map((a, i) => arrivalButton(a, time, i)).join("") || "<p>오늘 운행 종료</p>"}
+ </section>`;
+          })
+          .join("");
+        return `<section class=lineBoard><div class=boardTitle>${tag(name)}${btn("시간표 ›", () => showTable(name, sides.keys().next().value), "on")}</div><div class=directions>${directions}</div></section>`;
+      })
+      .join("") || "시간표 미제공"
   );
 }
 function detail() {
@@ -712,14 +768,8 @@ function detail() {
           .join("") + btn("지도", () => locate(n)),
       ),
     ) +
-    row(
-      btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on") +
-        btn("역 정보", () => {
-          $("#info").open = true;
-          $("#info").scrollIntoView({ block: "center" });
-        }),
-    );
-  const info = `<details id=info><summary>승강장 · 출입구 · 편의시설</summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
+    btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on stationSchedule");
+  const info = `<details id=info><summary><span>역 정보</span> <small>승강장 · 출입구 · 편의시설</small></summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
     "주변 역",
     () => {
       prefs.near = n;
@@ -730,37 +780,8 @@ function detail() {
   return (
     head +
     info +
-    "<h2>다음 열차</h2><small>시간표 기준 · 지연 및 혼잡도 미제공</small>" +
-    (!db
-      ? "조회 중…"
-      : Object.entries(groups())
-          .map(([key, list]) => {
-            const { trip, next } = list[0],
-              a = list.filter((x) => x.d >= now());
-            return box(
-              row(
-                tag(trip.line) +
-                  esc(next) +
-                  " 방면" +
-                  star(["역", n, trip.line, next].join("|")),
-              ) +
-                (a.length
-                  ? a
-                      .slice(0, 2)
-                      .map((x) => trainLink(x.trip, x.i, x.d))
-                      .join("")
-                  : "오늘 운행 종료") +
-                btn(
-                  "시간표 ›",
-                  () => {
-                    group = key;
-                    go("시간표");
-                  },
-                  "on",
-                ),
-            );
-          })
-          .join("") || "시간표 미제공")
+    "<div class=arrivalTitle><h2>다음 열차</h2><small>시간표 기준 · 지연 및 혼잡도 미제공</small></div>" +
+    (!db ? "조회 중…" : arrivals(n))
   );
 }
 let expressOnly = false,
@@ -772,30 +793,21 @@ function contrast(hex) {
   return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? "#12203a" : "white";
 }
 function table() {
-  const all = groups(),
-    opts = Object.keys(all);
+  const boards = boardsAt(station);
+  const all = new Map();
+  for (const [name, sides] of boards)
+    for (const dir of sides.keys()) all.set(boardKey(name, dir), [name, dir]);
+  const opts = [...all.keys()];
   if (!opts.length) return "시간표 미제공";
-  if (!all[group]) group = opts[0];
-  const name = all[group][0].trip.line,
-    l = lines[name];
-  const list = db.byStation.get(station).filter((a) => a.trip.line === name);
-  const sides = new Map();
-  for (const a of list) {
-    const sequence = sections(l, [station, a.next]);
-    const dir = sequence[1] || a.next;
-    if (!sides.has(dir)) sides.set(dir, []);
-    sides.get(dir).push(a);
-  }
-  // 분기에서 방향이 불확실하면 실제 다음 정차역별로 별도 선택
-  const columns = [...sides.values()]
-    .sort(
-      (a, b) =>
-        Number(b.includes(all[group][0])) - Number(a.includes(all[group][0])),
-    )
-    .slice(0, 2);
-  const adjacent = columns.map(
-    (col) => sections(l, [station, col[0].next])[1] || col[0].next,
+  if (!all.has(group)) group = opts[0];
+  const [name, dir] = all.get(group),
+    l = lines[name],
+    sides = boards.get(name);
+  const adjacent = [dir, ...[...sides.keys()].filter((k) => k !== dir)].slice(
+    0,
+    2,
   );
+  const columns = adjacent.map((k) => sides.get(k));
   const filtered = columns.map((col) =>
     col.filter((a) => !expressOnly || a.trip.cls),
   );
@@ -805,19 +817,6 @@ function table() {
   const hours = [
     ...new Set(filtered.flat().map((a) => Math.floor(a.d / 60))),
   ].sort((a, b) => a - b);
-  const change = (n) => {
-    station = n;
-    const entries = groups();
-    group =
-      Object.keys(entries).find((k) => entries[k][0].trip.line === name) || "";
-    render();
-  };
-  const hop = (i) =>
-    adjacent[i]
-      ? btn((i ? "" : "‹ ") + esc(adjacent[i]) + (i ? " ›" : ""), () =>
-          change(adjacent[i]),
-        )
-      : "<span></span>";
   const board = filtered
     .map(
       (col, i) =>
@@ -873,7 +872,7 @@ function table() {
       render();
     },
   )}</div>
- <div class=stationBand>${hop(0)}<b>${esc(station)}</b>${hop(1)}</div>
+
  <div class="duo arrivals">${board}</div>
  <div class=filters>${select("방면", opts, group, (v) => {
    group = v;
@@ -930,6 +929,7 @@ let zoom = 1,
   initialHub = "",
   draw = () => {};
 function resetMap() {
+  bandLine = "";
   initialHub = "";
   zoom = 1;
   dx = dy = 0;
@@ -967,6 +967,53 @@ function sharedInfo(n) {
       .join("") +
     "</details>"
   );
+}
+let bandLine = "";
+function stationPanel(n) {
+  const choices = stations[n].lines.filter(
+    (k) => region === "전체" || lines[k].region === region,
+  );
+  const name = [bandLine, focus, ...choices].find((l) => choices.includes(l));
+  const l = lines[name];
+  const nav = stationNeighbors(l, n).map(
+    (neighbors, i) =>
+      "<div>" +
+      neighbors
+        .map((k) =>
+          btn(i ? esc(k) + " ›" : "‹ " + esc(k), () => {
+            selected = k;
+            bandLine = name;
+            dx = dy = 0;
+            render();
+          }),
+        )
+        .join("") +
+      "</div>",
+  );
+  const tabs = choices
+    .map((k) =>
+      btn(
+        tag(k),
+        () => {
+          bandLine = k;
+          if (focus) focus = k;
+          render();
+        },
+        k === name ? "chosenLine" : "",
+      ),
+    )
+    .join("");
+  return `<section class=panel aria-label="선택한 역">
+ <div class=panelHead><div class=lineChoices>${tabs}</div>${btn("닫기", () => {
+   selected = "";
+   bandLine = "";
+   render();
+ })}</div>
+ <div class=stationBand style="--rail:${l.color};--railText:${contrast(l.color)}">${nav[0]}<b>${esc(n)}</b>${nav[1]}</div>
+ <div class=panelActions>${btn("역 상세", () => openStation(n, name), "chip")}${btn("출발", () => setStop("출발", n))}${btn("경유", () => setStop("경유", n))}${btn("도착", () => setStop("도착", n))}</div>
+ ${sharedInfo(n)}
+ ${mapMode === "지리" ? "<small>" + (matchedStop(n) ? "인게임 정차 순서와 역 ID 확인" : "역 DB 좌표 · 계통 대조 미확인") + "</small>" : ""}
+ </section>`;
 }
 function mapPage() {
   const list = data.lines
@@ -1024,31 +1071,7 @@ function mapPage() {
       ? "회색 선은 레일링크 전체 선로(기차 포함) · 색상 점은 전철 계통 확인 역"
       : "일반 노선도 · 나란한 선은 공유 구간") +
     " · 큰 원은 환승역 · 노선 선택 시 사각형은 급행 정차 · 삼각형 직전 정차역</small>" +
-    (selected
-      ? '<div class="panel">' +
-        row(
-          "<b>" +
-            esc(selected) +
-            "</b>" +
-            btn("역 상세", () => openStation(selected), "chip") +
-            btn("출발", () => setStop("출발", selected)) +
-            btn("도착", () => setStop("도착", selected)) +
-            btn("닫기", () => {
-              selected = "";
-              render();
-            }),
-        ) +
-        tags(selected) +
-        sharedInfo(selected) +
-        (mapMode === "지리"
-          ? "<small>" +
-            (matchedStop(selected)
-              ? "인게임 정차 순서와 역 ID 확인"
-              : "역 DB 좌표 · 계통 대조 미확인") +
-            "</small>"
-          : "") +
-        "</div>"
-      : "")
+    (selected ? stationPanel(selected) : "")
   );
 }
 function scale(k) {
@@ -1486,6 +1509,7 @@ function setupMap() {
     const near = ([, x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY),
       n = hit.sort((a, b) => near(a) - near(b))[0];
     if (n && near(n) < 18) {
+      bandLine = "";
       selected = n[0];
       dx = dy = 0;
       render();
