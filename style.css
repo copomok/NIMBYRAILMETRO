@@ -1234,3 +1234,562 @@ body[data-view="결과"] .times {
 .lookup:focus-within {
   box-shadow: 0 0 0 4px var(--wash);
 }
+/* 공통 상단과 이동 동선 */
+body:has(.mast) header,
+.back,
+.mast,
+.sheetTitle,
+.resultTabs,
+.mapTop {
+  background: var(--brand);
+  color: white;
+  border: 0;
+}
+body:has(.mast) header em {
+  color: var(--mint);
+}
+body:has(.mast) #clock {
+  color: #fff;
+}
+body:has(.mast) main,
+body[data-view="결과"] main {
+  --g: 16px;
+  padding-inline: var(--g);
+}
+.mast,
+.back,
+.resultTabs {
+  margin-inline: calc(-1 * var(--g));
+}
+.mast {
+  padding: 6px 20px 26px;
+  border-radius: 0 0 26px 26px;
+  position: relative;
+  margin-bottom: 16px;
+}
+.mast h1 {
+  margin: 0 0 12px;
+  font-size: 1.6rem;
+  letter-spacing: -0.04em;
+}
+.mast h1:last-child {
+  margin: 0;
+}
+.mast button:not(.tag),
+.back:hover {
+  color: var(--mint);
+  background: #ffffff12;
+}
+header:has(.back) {
+  padding-block: calc(8px + env(safe-area-inset-top)) 4px;
+}
+header:has(.back) :is(img, b) {
+  display: none;
+}
+header .back,
+header .back:hover {
+  margin: 0;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: white;
+  background: var(--brand);
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+.mast .tag {
+  background: var(--paper);
+  color: var(--ink);
+}
+.mast .lookup,
+.mast select {
+  color: var(--ink);
+  background: var(--paper);
+}
+.mast .lookup {
+  margin: 0;
+}
+.mast .lookup:focus-within {
+  box-shadow: 0 0 0 3px var(--mint);
+}
+.mast .lookup input {
+  background: transparent;
+  color: var(--ink);
+}
+.group,
+.lanes,
+#info,
+.rideProgress,
+body[data-view="공지"] main details {
+  background: var(--paper);
+  border-radius: 18px;
+  padding: 8px 16px;
+  box-shadow: var(--shade);
+}
+.group > .item:last-child {
+  border: none;
+}
+.nearBtn,
+.settings .item,
+.settings summary,
+.od,
+h2:has(svg) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+:is(.nearBtn, .settings, .od, h2, .mapTop .search) svg {
+  margin: 0;
+  flex-shrink: 0;
+}
+.distance,
+.countdown {
+  float: right;
+  font-weight: 800;
+}
+#list .item,
+.group .item {
+  padding-block: 15px;
+}
+#list .item {
+  position: relative;
+  padding-right: 24px;
+}
+#list .item:after,
+.settings .item:after {
+  content: "";
+  border: solid var(--muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+}
+#list .item:after {
+  position: absolute;
+  right: 6px;
+  top: 46%;
+}
+.saveStation {
+  position: absolute;
+  right: 16px;
+  top: 3px;
+}
+.saveStation + h1,
+.mast:has(.saveStation) h1 {
+  padding-right: 95px;
+}
+body[data-view="역"] .mast + .box,
+body[data-view="2"] .mast + .box,
+body[data-view="4"] .settings,
+body[data-view="3"] .mast + .row,
+.rideProgress {
+  position: relative;
+  margin-top: -14px;
+}
+body[data-view="역"] .box > .row button:last-child {
+  margin-left: auto;
+}
+body[data-view="역"] .box:has(.countdown) > .row {
+  border-bottom: 1px solid var(--line);
+}
+body[data-view="역"] .box:has(.countdown) > .on {
+  width: 100%;
+  background: var(--bg);
+}
+body[data-view="역"] .item time {
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+#info summary {
+  color: var(--muted);
+}
+#info {
+  padding-block: 0;
+}
+.journey {
+  position: relative;
+  background: var(--bg);
+  padding: 4px 54px 4px 0;
+  border-radius: 16px;
+}
+.journey .place {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  position: relative;
+}
+.journey .place:before,
+.lanes > b:before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 3px solid var(--blue);
+  border-radius: 50%;
+  background: var(--paper);
+  flex: none;
+}
+.journey .place:first-child:after {
+  content: "";
+  height: calc(50% - 5px);
+  width: 2px;
+  background: var(--line);
+  position: absolute;
+  left: 14px;
+  bottom: 0;
+}
+.journey .place small {
+  white-space: nowrap;
+}
+.finish {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.finish:before {
+  border-color: #05ad88;
+}
+.finish:after {
+  content: "";
+  height: calc(50% - 5px);
+  width: 2px;
+  background: var(--line);
+  position: absolute;
+  left: 14px;
+  top: 0;
+}
+.reverse {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%) rotate(90deg);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--blue);
+  box-shadow: var(--shade);
+  width: 46px;
+}
+body[data-view="2"] .box > .row {
+  margin: 12px 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+body[data-view="2"] label,
+body[data-view="4"] label {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+body[data-view="2"] input,
+body[data-view="2"] select,
+body[data-view="4"] select {
+  background: var(--bg);
+  border: 0;
+  color: var(--ink);
+  font-weight: 650;
+  padding: 8px;
+}
+body[data-view="2"] input {
+  min-width: 7rem;
+}
+.recentStops {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.recentStops button {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding-inline: 16px;
+}
+.resultTabs {
+  padding: 8px 10px;
+}
+.resultTabs button,
+.sheetTitle button {
+  color: white;
+  border-radius: 12px;
+}
+.resultTabs button:hover,
+.sheetTitle button:hover {
+  background: #ffffff20;
+}
+.resultTabs .active {
+  background: var(--mint);
+  color: #132454;
+  border: 0;
+  font-weight: 750;
+}
+.od {
+  font-weight: 800;
+  color: var(--blue);
+  font-size: 1.1rem;
+}
+.summary b {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.summary .times button {
+  font-weight: 650;
+}
+#timeline {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.mast label:has(select) {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mast select {
+  flex: 1;
+  min-width: 0;
+  max-width: 80%;
+}
+body[data-view="3"] .mast + .row {
+  background: var(--paper);
+  border-radius: 16px;
+  padding: 6px 12px;
+  box-shadow: var(--shade);
+  font-size: 0.9rem;
+}
+.lanes {
+  padding: 12px 8px;
+}
+.lanes > b {
+  position: relative;
+}
+.lanes > b:before {
+  position: absolute;
+  top: calc(50% - 6px);
+  left: -8px;
+  border-color: var(--c);
+  width: 12px;
+  height: 12px;
+}
+.lanes > div {
+  padding: 4px;
+}
+.lanes button.chip {
+  margin: 3px 0;
+  border-radius: 10px;
+  box-shadow: inset 3px 0 var(--c);
+  padding: 7px 5px;
+}
+.lanes > div:nth-child(3n) button.chip {
+  background: color-mix(in srgb, #16be9b 12%, var(--paper));
+  color: var(--ink);
+}
+.lanes small {
+  font-weight: 500;
+  font-size: 0.76rem;
+}
+.settings svg,
+h2 svg {
+  color: var(--blue);
+}
+.settings summary,
+.settings .item {
+  padding: 12px 4px;
+  min-height: 58px;
+}
+.settings svg {
+  background: var(--wash);
+  padding: 7px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+}
+.settings .item:nth-child(2) svg {
+  background: #fff0de;
+  color: #be5500;
+}
+body[data-view="4"] .box > .row + .row,
+body[data-view="관리"] .box > .row + .row {
+  border-top: 1px solid var(--line);
+}
+body[data-view="4"] label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 7px 0;
+  font-weight: 600;
+  color: var(--ink);
+}
+body[data-view="4"] .group:not(.settings) {
+  padding: 16px;
+}
+body[data-view="공지"] main details {
+  margin: 10px 0;
+}
+body[data-view="공지"] time {
+  display: block;
+  color: var(--blue);
+  font-size: 0.8rem;
+  margin-bottom: 5px;
+}
+body[data-view="공지"] summary {
+  list-style: none;
+  padding: 10px 24px 10px 0;
+  position: relative;
+}
+body[data-view="공지"] summary:after {
+  content: "＋";
+  position: absolute;
+  right: 0;
+  top: 30%;
+  color: var(--blue);
+}
+body[data-view="공지"] details[open] summary:after {
+  content: "−";
+}
+.rideProgress {
+  padding: 18px;
+}
+.rideProgress div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rideProgress progress {
+  width: 100%;
+  height: 12px;
+  accent-color: var(--blue);
+}
+body[data-view="안내"] .box h2 {
+  font-size: 1.5rem;
+  margin: 4px 0 12px;
+}
+body[data-view="안내"] .box {
+  padding: 20px;
+}
+body[data-view="안내"] .primary {
+  margin-top: 20px;
+  min-height: 52px;
+}
+.mapTop .search {
+  color: var(--muted);
+  background: var(--paper);
+}
+.mapTop .search svg {
+  color: var(--blue);
+}
+.mapTop > button:first-child:hover {
+  background: #ffffff20;
+  color: white;
+}
+.mapTools {
+  padding: 6px 10px 10px;
+  gap: 6px;
+}
+.mapTools select,
+.mapTools button {
+  border-radius: 10px;
+  background: #ffffff17;
+  min-height: 42px;
+}
+.mapTools option {
+  background: var(--paper);
+  color: var(--ink);
+}
+.sheetTitle {
+  padding: 4px 0;
+}
+.filters {
+  background: var(--bg);
+}
+.hour button {
+  border-radius: 10px;
+}
+.hour .upcoming,
+.tripStops .upcoming {
+  background: var(--wash);
+  color: var(--blue);
+  font-weight: 800;
+}
+.tripHead {
+  background: var(--bg);
+  padding: 10px 0;
+}
+.tripStops i:after {
+  width: 9px;
+  height: 9px;
+}
+body[data-view="열차"] main > .row {
+  padding: 8px 12px;
+  background: var(--bg);
+}
+@media (max-width: 360px) {
+  body:has(.mast) main,
+  body[data-view="결과"] main {
+    --g: 10px;
+  }
+  .mapTools button,
+  .mapTools select,
+  .resultTabs button {
+    font-size: 0.78rem;
+    padding: 4px;
+  }
+  .lanes {
+    padding: 8px 2px;
+  }
+  .lanes button {
+    font-size: 0.77rem;
+  }
+}
+header .back svg {
+  transform: rotate(180deg);
+}
+.headings {
+  box-shadow: 0 3px 10px #1327560d;
+}
+.headings > div {
+  border-bottom: 3px solid var(--rail);
+  padding: 10px 0;
+}
+.hour .upcoming {
+  box-shadow: inset 3px 0 var(--blue);
+}
+.hour button span {
+  font-weight: 680;
+}
+.hour small {
+  font-size: 0.84rem;
+}
+.arrivals em {
+  font-weight: 750;
+}
+.filters input {
+  accent-color: var(--blue);
+}
+.jumps button {
+  color: var(--blue);
+  font-weight: 750;
+}
+.schedule .hour button:hover {
+  background: var(--wash);
+}
+body[data-view="안내"] .mast .tag {
+  margin-right: 8px;
+}
+@media (max-width: 380px) {
+  body[data-view="2"] .box > .row:has(input) label {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+.mapTop .stopTracking {
+  flex: none;
+  background: var(--mint);
+  color: #132454;
+  font-size: 0.88rem;
+}
