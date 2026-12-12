@@ -189,3 +189,42 @@ export function exitLanes(edges, paths) {
   }
   return lanes;
 }
+
+// 출발 목록은 시간 순서를 유지하고, 급행도 경로가 확인되면 인접역 기준으로 묶는다.
+export function stationBoards(lines, station, departures) {
+  const boards = new Map(),
+    cache = new Map();
+  for (const entry of departures) {
+    const name = entry.trip.line;
+    if (!boards.has(name)) {
+      boards.set(name, new Map());
+      cache.set(name, new Map());
+    }
+    const sides = boards.get(name),
+      directions = cache.get(name);
+    if (!directions.has(entry.next)) {
+      const path = sections(lines[name], [station, entry.next]);
+      directions.set(entry.next, path[1] || entry.next);
+    }
+    const heading = directions.get(entry.next);
+    if (!sides.has(heading)) sides.set(heading, []);
+    sides.get(heading).push(entry);
+  }
+  return boards;
+}
+
+export function stationNeighbors(line, n) {
+  const before = new Set(),
+    after = new Set();
+  for (const { stations: s } of line.routes) {
+    const loop = s.length > 2 && s[0] === s.at(-1);
+    for (let i = 0; i < s.length - Number(loop); i++) {
+      if (s[i] !== n) continue;
+      const prev = s[i - 1] ?? (loop ? s.at(-2) : null),
+        next = s[i + 1];
+      if (prev && prev !== n) before.add(prev);
+      if (next && next !== n) after.add(next);
+    }
+  }
+  return [[...before], [...after]];
+}
