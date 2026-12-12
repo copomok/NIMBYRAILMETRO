@@ -1,5 +1,5 @@
 import { matchMetroStops } from "./source-map.mjs";
-import { diagram } from "./layout.mjs";
+import { diagram, diagramPaths } from "./layout.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -109,6 +109,7 @@ fs.writeFileSync(
     version,
     updated,
     layout,
+    paths: diagramPaths(lines, layout),
     mapSource,
     stations,
     events,

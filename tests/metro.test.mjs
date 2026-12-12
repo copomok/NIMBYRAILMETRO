@@ -292,7 +292,7 @@ test("정밀 선로와 역 좌표의 저장본 일치", () => {
     );
 });
 
-import { diagramSegments, diagramCurve, segmentKey } from "../geometry.mjs";
+import { diagramSegments, parallelPath, segmentKey } from "../geometry.mjs";
 test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선을 분리한다", () => {
   const edges = diagramSegments(data.lines);
   assert.deepEqual(
@@ -313,7 +313,7 @@ test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선
   for (const e of edges.values()) {
     assert.equal(e.names.length, new Set(e.names).size);
     const paths = e.names.map((_, i) =>
-      diagramCurve(e, (n) => data.layout[n], i),
+      parallelPath(data.paths[segmentKey(e.a, e.b)], i),
     );
     assert.ok(paths.flat(2).every(Number.isFinite));
     assert.equal(new Set(paths.map((p) => String(p[0]))).size, e.names.length);
@@ -344,4 +344,62 @@ test("안내도에서 수평·수직·대각선 구간이 다수이고 급회전
     }
   assert.ok(aligned / count > 0.65);
   assert.ok(sharp / turns < 0.08);
+});
+
+test("전체 안내도의 모든 선분은 8방향이고 중간 굴절은 45도다", () => {
+  const edges = diagramSegments(data.lines);
+  assert.equal(edges.size, Object.keys(data.paths).length);
+  for (const [key, e] of edges) {
+    const path = data.paths[key];
+    assert.deepEqual(path[0], data.layout[e.a]);
+    assert.deepEqual(path.at(-1), data.layout[e.b]);
+    for (const offset of [-0.3, 0, 0.3]) {
+      const shifted = parallelPath(path, offset);
+      let prev;
+      for (let i = 1; i < shifted.length; i++) {
+        const [x, y] = shifted[i - 1],
+          [u, v] = shifted[i],
+          dx = u - x,
+          dy = v - y;
+        const angle = Math.atan2(dy, dx);
+        assert.ok(
+          Math.hypot(dx, dy) > 0 && Math.abs(Math.sin(angle * 4)) < 1e-8,
+          key,
+        );
+        if (prev !== undefined)
+          assert.ok(
+            Math.abs(Math.cos(angle - prev) - Math.SQRT1_2) < 1e-8,
+            key,
+          );
+        prev = angle;
+      }
+    }
+  }
+});
+test("일반 노선도의 구간이 무관한 역 중심을 지나지 않는다", () => {
+  const points = Object.entries(data.layout);
+  for (const [key, path] of Object.entries(data.paths)) {
+    const pair = JSON.parse(key);
+    for (let i = 1; i < path.length; i++) {
+      const [x, y] = path[i - 1],
+        [u, v] = path[i];
+      for (const [n, [a, b]] of points) {
+        if (
+          (a - x) * (v - y) === (b - y) * (u - x) &&
+          (a - x) * (a - u) + (b - y) * (b - v) <= 0
+        )
+          assert.ok(pair.includes(n), key + n);
+      }
+    }
+  }
+});
+
+test("선릉부터 잠실까지 강서선이 역 순서대로 직진한다", () => {
+  const points = ["선릉", "삼성", "종합운동장", "잠실새내", "잠실"].map(
+    (n) => data.layout[n],
+  );
+  for (let i = 1; i < points.length; i++) {
+    assert.equal(points[i][1], points[0][1]);
+    assert.ok(points[i][0] > points[i - 1][0]);
+  }
 });

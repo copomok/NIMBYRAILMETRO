@@ -172,6 +172,9 @@ with sync_playwright() as p:
     t.goto(t.url.split('?')[0]+'?tab=1')
     precision()
     snap('offline-precision')
+    t.context.set_offline(False)
+    t.wait_for_function('navigator.onLine')
+    assert t.locator('aside').inner_text().strip()==''
     print(len(list(out.glob('*.png'))),'screens',errors)
     assert not errors
     b.close()
