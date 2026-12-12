@@ -128,26 +128,64 @@ export function diagramSegments(lines) {
   return edges;
 }
 
-// 양 끝에서 인접 구간의 방향을 평균하고 급격한 회차에서 제어점 길이를 제한한다.
-export function diagramCurve(edge, xy, offset) {
-  const { a, b, prev, next } = edge,
-    A = xy(a),
-    B = xy(b);
-  const unit = (p, q) => {
-    const x = q[0] - p[0],
-      y = q[1] - p[1],
-      d = Math.hypot(x, y) || 1;
-    return [x / d, y / d];
-  };
-  const dir = unit(A, B),
-    len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-  function end(p, neighbor, sign) {
-    const v = neighbor ? unit(xy(neighbor), p) : [0, 0];
-    const t = unit([0, 0], [dir[0] + sign * v[0], dir[1] + sign * v[1]]);
-    const [x, y] = t[0] * dir[0] + t[1] * dir[1] > 0.68 ? t : dir;
-    const start = [p[0] - offset * y, p[1] + offset * x];
-    const h = sign * Math.min(6, len * 0.14);
-    return [start, [start[0] + x * h, start[1] + y * h]];
+// 평행 이동한 두 직선의 교점을 모서리로 써서 공유 구간의 간격과 각도를 유지한다.
+export function parallelPath(path, offset) {
+  if (!offset) return path;
+  const normals = path.slice(1).map(([x, y], i) => {
+    const [a, b] = path[i],
+      len = Math.hypot(x - a, y - b);
+    return [(b - y) / len, (x - a) / len];
+  });
+  return path.map(([x, y], i) => {
+    const [a, b] = normals[i - 1] ?? normals[0],
+      [u, v] = normals[i] ?? normals.at(-1);
+    const k = offset / (1 + a * u + b * v);
+    return [x + k * (a + u), y + k * (b + v)];
+  });
+}
+
+// 환승역을 같은 방향으로 빠져나가는 별개 구간도 첫 분기까지 색이 겹치지 않도록 띄운다.
+export function exitLanes(edges, paths) {
+  const exits = new Map(),
+    links = new Map();
+  for (const [key] of edges) {
+    const path = paths[key];
+    for (const sign of [1, -1]) {
+      const [x, y] = path.at(sign === 1 ? 0 : -1),
+        [u, v] = path.at(sign === 1 ? 1 : -2);
+      const id = [x, y, Math.sign(u - x), Math.sign(v - y)].join();
+      const other = exits.get(id);
+      if (other) {
+        for (const [a, b] of [
+          [other.key, key],
+          [key, other.key],
+        ]) {
+          if (!links.has(a)) links.set(a, []);
+          links.get(a).push([b, sign * other.sign]);
+        }
+      } else exits.set(id, { key, sign });
+    }
   }
-  return [...end(A, prev, 1), ...end(B, next, -1).reverse()];
+  const lanes = new Map();
+  for (const first of links.keys()) {
+    if (lanes.has(first)) continue;
+    const group = new Map([[first, 1]]);
+    for (const [key, sign] of group)
+      for (const [next, k] of links.get(key))
+        if (!group.has(next)) group.set(next, sign * k);
+    const total = [...group.keys()].reduce(
+      (n, key) => n + edges.get(key).names.length,
+      0,
+    );
+    const sorted = [...group].sort(
+      ([a], [b]) => edges.get(a).names.length - edges.get(b).names.length,
+    );
+    let pos = -(total - 1) / 2;
+    for (const [key, sign] of sorted) {
+      const size = edges.get(key).names.length;
+      lanes.set(key, sign * (pos + (size - 1) / 2));
+      pos += size;
+    }
+  }
+  return lanes;
 }

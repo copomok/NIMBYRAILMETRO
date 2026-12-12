@@ -21,7 +21,8 @@ function nav(i) {
 }
 nav(0);
 import {
-  diagramCurve,
+  exitLanes,
+  parallelPath,
   diagramSegments,
   segmentKey,
   restrictions,
@@ -1102,6 +1103,7 @@ function setupMap() {
         pts[n] ??= geo ? [x, -y * 1.26] : [x, y];
       });
     }
+  const exits = exitLanes(edges, data.paths);
   const active = Object.keys(pts).filter(
     (n) => !focus || stations[n].lines.includes(focus),
   );
@@ -1187,6 +1189,17 @@ function setupMap() {
         for (let i = 1; i < path.length; i++)
           chosenEdges.add(leg.line + segmentKey(path[i - 1], path[i]));
       }
+    const project = (key) =>
+      data.paths[key].map(([x, y]) => [
+        (x - center[0]) * z + w / 2 + dx,
+        (y - center[1]) * z + h / 2 + dy,
+      ]);
+    function trace(path) {
+      ctx.beginPath();
+      ctx.moveTo(...path[0]);
+      for (const point of path.slice(1)) ctx.lineTo(...point);
+      ctx.stroke();
+    }
     const strokes = [];
     for (const [key, edge] of edges) {
       const { a, b, names } = edge;
@@ -1200,15 +1213,24 @@ function setupMap() {
         Math.min(y, v) > h + pad
       )
         continue;
-      const shared = names.length > 1;
+      const shift = exits.get(key) || 0;
+      const shared = names.length > 1 || exits.has(key);
+      const span = Math.abs(shift) + (names.length - 1) / 2;
+      const path = project(key);
+      const shortest = Math.min(
+        ...path
+          .slice(1)
+          .map(([x, y], j) => Math.hypot(x - path[j][0], y - path[j][1])),
+      );
+      const spacing =
+        span && path.length > 2
+          ? Math.min(pitch, (0.95 * shortest) / span)
+          : pitch;
       if (shared)
         for (const n of [a, b])
           radii.set(
             n,
-            Math.max(
-              radii.get(n) || 0,
-              ((names.length - 1) * pitch) / 2 + laneWidth * 0.5,
-            ),
+            Math.max(radii.get(n) || 0, span * spacing + laneWidth * 0.5),
           );
       names.forEach((name, i) => {
         const bright = highlight
@@ -1221,10 +1243,9 @@ function setupMap() {
               ? 5.5
               : 4
             : 1.9;
-        const curve = diagramCurve(
-          edge,
-          xy,
-          (i - (names.length - 1) / 2) * pitch,
+        const curve = parallelPath(
+          path,
+          (shift + i - (names.length - 1) / 2) * spacing,
         );
         strokes.push({ name, curve, width, bright });
       });
@@ -1235,22 +1256,15 @@ function setupMap() {
       ctx.globalAlpha = bright ? 1 : 0.22;
       ctx.strokeStyle = lines[name].color;
       ctx.lineWidth = width;
-      const [p, q, r, s] = curve;
-      ctx.beginPath();
-      ctx.moveTo(...p);
-      ctx.bezierCurveTo(...q, ...r, ...s);
-      ctx.stroke();
-
-      const steps = Math.ceil(Math.hypot(p[0] - s[0], p[1] - s[1]) / 2);
-      for (let j = 0; j <= steps; j++) {
-        const t = j / steps,
-          k = 1 - t;
-        const at = (i) =>
-          k ** 3 * p[i] +
-          3 * k * k * t * q[i] +
-          3 * k * t * t * r[i] +
-          t ** 3 * s[i];
-        avoid.add(cellKey(at(0), at(1)));
+      trace(curve);
+      for (let i = 1; i < curve.length; i++) {
+        const [x, y] = curve[i - 1],
+          [u, v] = curve[i],
+          steps = Math.ceil(Math.hypot(u - x, v - y) / 2) || 1;
+        for (let j = 0; j <= steps; j++)
+          avoid.add(
+            cellKey(x + ((u - x) * j) / steps, y + ((v - y) * j) / steps),
+          );
       }
     }
     ctx.globalAlpha = 1;
@@ -1261,11 +1275,7 @@ function setupMap() {
       ctx.lineWidth = 6;
       ctx.setLineDash([5, 5]);
       if (edges.has(segmentKey(a, b))) {
-        ctx.beginPath();
-        const [p, q, r, s] = diagramCurve(edges.get(segmentKey(a, b)), xy, 0);
-        ctx.moveTo(...p);
-        ctx.bezierCurveTo(...q, ...r, ...s);
-        ctx.stroke();
+        trace(project(segmentKey(a, b)));
       }
       ctx.setLineDash([]);
       for (const n of [a, b]) {
@@ -2358,11 +2368,5 @@ if ("serviceWorker" in navigator)
   navigator.serviceWorker
     .register("./sw.js", { scope: "./", updateViaCache: "none" })
     .catch(() => notify("오프라인 저장을 사용할 수 없습니다."));
-window.addEventListener("offline", () => {
-  tick();
-  notify("오프라인 · 저장된 시간표 사용");
-});
-window.addEventListener("online", () => {
-  tick();
-  notify("네트워크에 다시 연결되었습니다.");
-});
+window.addEventListener("offline", tick);
+window.addEventListener("online", tick);
