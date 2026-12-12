@@ -1578,7 +1578,6 @@ body[data-view="3"] .mast + .row {
 .lanes button.chip {
   margin: 3px 0;
   border-radius: 10px;
-  box-shadow: inset 3px 0 var(--c);
   padding: 7px 5px;
 }
 .lanes > div:nth-child(3n) button.chip {
@@ -1712,7 +1711,6 @@ body[data-view="안내"] .primary {
 .tripStops .upcoming {
   background: var(--wash);
   color: var(--blue);
-  font-weight: 800;
 }
 .tripHead {
   background: var(--bg);
@@ -1754,24 +1752,11 @@ header .back svg {
   border-bottom: 3px solid var(--rail);
   padding: 10px 0;
 }
-.hour .upcoming {
-  box-shadow: inset 3px 0 var(--blue);
-}
-.hour button span {
-  font-weight: 680;
-}
-.hour small {
-  font-size: 0.84rem;
-}
-.arrivals em {
-  font-weight: 750;
-}
 .filters input {
   accent-color: var(--blue);
 }
 .jumps button {
   color: var(--blue);
-  font-weight: 750;
 }
 .schedule .hour button:hover {
   background: var(--wash);
