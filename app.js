@@ -615,11 +615,11 @@ async function start() {
     names = Object.keys(stations);
     lines = Object.fromEntries(data.lines.map((l) => [l.name, l]));
     line = data.lines[0].name;
-    if (mapMode === "노선도" && page !== 1) {
+    if (mapMode === "노선도") {
       initialHub = names.reduce((a, b) =>
         stations[b].lines.length > stations[a].lines.length ? b : a,
       );
-      zoom = 17;
+      zoom = 25;
     }
     regions = ["전체", ...new Set(data.lines.map((l) => l.region))];
     keys = [...names, ...Object.keys(lines)].map((n, i) => ({
@@ -940,7 +940,7 @@ function locate(n) {
   selected = n;
   region = "전체";
   focus = "";
-  zoom = 8;
+  zoom = mapMode === "지리" ? 8 : 24;
   go(1);
 }
 function sharedInfo(n) {
@@ -1176,7 +1176,7 @@ function setupMap() {
     const pitch = laneWidth + (detail ? 1.15 : 0.5);
     const radii = new Map(),
       avoid = new Set();
-    const cellKey = (x, y) => Math.floor(x / 6) + Math.floor(y / 6) * 10000;
+    const cellKey = (x, y) => Math.floor(x / 3) + Math.floor(y / 3) * 10000;
     const chosenEdges = new Set();
     if (highlight && chosen && !geo)
       for (const leg of chosen) {
@@ -1240,8 +1240,8 @@ function setupMap() {
       ctx.moveTo(...p);
       ctx.bezierCurveTo(...q, ...r, ...s);
       ctx.stroke();
-      if (!bright) continue;
-      const steps = Math.ceil(Math.hypot(p[0] - s[0], p[1] - s[1]) / 4);
+
+      const steps = Math.ceil(Math.hypot(p[0] - s[0], p[1] - s[1]) / 2);
       for (let j = 0; j <= steps; j++) {
         const t = j / steps,
           k = 1 - t;
@@ -1277,13 +1277,19 @@ function setupMap() {
     ctx.font = "600 12px system-ui,sans-serif";
     for (const n of active) {
       const [x, y] = xy(n);
-      for (const dx of [-4, 0, 4])
-        for (const dy of [-4, 0, 4]) avoid.add(cellKey(x + dx, y + dy));
+      for (const dx of [-4, -2, 0, 2, 4])
+        for (const dy of [-4, -2, 0, 2, 4]) avoid.add(cellKey(x + dx, y + dy));
     }
+    const important = new Set(
+      highlight && chosen
+        ? chosen.flatMap((l) => [l.stops[0].n, l.stops.at(-1).n])
+        : [],
+    );
     const labels = [],
       occupied = new Set();
     for (const n of [
       selected,
+      ...important,
       ...active.sort(
         (a, b) => stations[b].lines.length - stations[a].lines.length,
       ),
@@ -1326,22 +1332,25 @@ function setupMap() {
         active.length > 140 &&
         zoom < 3 &&
         stations[n].lines.length < 3 &&
-        n !== selected
+        n !== selected &&
+        !important.has(n)
       )
         continue;
-      const width = ctx.measureText(n).width + 6;
-      const gap = r + 4;
+      const width = Math.ceil(ctx.measureText(n).width) + 4;
+      const gap = r + 5;
       const options = [
-        [x + gap, y - 5],
-        [x - width - gap, y - 5],
+        [x + gap, y + 4],
+        [x - width - gap, y + 4],
         [x - width / 2, y - gap - 1],
         [x - width / 2, y + gap + 12],
-        [x + gap, y + 13],
-        [x - width - gap, y + 13],
+        ...[0, 5, 10].flatMap((d) => [
+          [x + gap + d, y - 4 - d],
+          [x - width - gap - d, y - 4 - d],
+          [x + gap + d, y + 13 + d],
+          [x - width - gap - d, y + 13 + d],
+        ]),
       ];
-      let best,
-        score = Infinity;
-      for (const [a, b] of options) {
+      const free = ([a, b]) => {
         if (
           a < 0 ||
           a + width > w ||
@@ -1351,25 +1360,58 @@ function setupMap() {
             ([l, t, v]) => Math.abs(b - t) < 17 && a < l + v && l < a + width,
           )
         )
-          continue;
-        let cost = 0;
-        for (let i = a; i < a + width; i += 5)
-          for (let j = b - 11; j <= b + 1; j += 5)
-            cost += Number(avoid.has(cellKey(i, j)));
-        if (cost < score) {
-          score = cost;
-          best = [a, b, width];
-        }
-        if (!cost) break;
+          return false;
+        if (geo) return true;
+        for (let i = a - 2; i < a + width + 5; i += 3)
+          for (let j = b - 14; j <= b + 6; j += 3)
+            if (avoid.has(cellKey(i, j))) return false;
+        return true;
+      };
+      // 환승역은 밀집 지역에서도 빈 공간을 우선 배정하고 안내선으로 역을 가리킨다.
+      if (
+        !geo &&
+        ((detail && stations[n].lines.length > 1) ||
+          stations[n].lines.length >= 5 ||
+          n === selected ||
+          important.has(n))
+      ) {
+        for (
+          let d = 16;
+          d <= (stations[n].lines.length >= 5 ? (detail ? 72 : 58) : 38);
+          d += 5
+        )
+          for (let j = 0; j < 16; j++) {
+            const theta = (j * Math.PI) / 8;
+            options.push([
+              x + (d + width / 2) * Math.cos(theta) - width / 2,
+              y + (d + 7) * Math.sin(theta) + 4,
+            ]);
+          }
       }
-      if (best) labels.push([...best, n]);
+      const best = options.find(free);
+      if (best) {
+        labels.push([...best, width, n]);
+        const [a, b] = best;
+        const u = Math.max(a, Math.min(a + width, x)),
+          v = Math.max(b - 12, Math.min(b + 1, y));
+        const distance = Math.hypot(u - x, v - y);
+        if (!geo && distance > r + 10) {
+          const k = (r + 2) / distance;
+          ctx.beginPath();
+          ctx.moveTo(x + (u - x) * k, y + (v - y) * k);
+          ctx.lineTo(u, v);
+          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = css.getPropertyValue("--muted").trim();
+          ctx.stroke();
+        }
+      }
     }
     for (const [x, y, , n] of labels) {
       ctx.strokeStyle = paper;
-      ctx.lineWidth = 4;
-      ctx.strokeText(n, x + 3, y);
+      ctx.lineWidth = geo ? 4 : 1.5;
+      ctx.strokeText(n, x + 2, y);
       ctx.fillStyle = ink;
-      ctx.fillText(n, x + 3, y);
+      ctx.fillText(n, x + 2, y);
     }
     if (!showLive) return;
     background = ctx.getImageData(0, 0, c.width, c.height);
