@@ -21,6 +21,9 @@ function nav(i) {
 }
 nav(0);
 import {
+  diagramCurve,
+  diagramSegments,
+  segmentKey,
   restrictions,
   eventWindows,
   blockedDuring,
@@ -616,7 +619,7 @@ async function start() {
       initialHub = names.reduce((a, b) =>
         stations[b].lines.length > stations[a].lines.length ? b : a,
       );
-      zoom = 12;
+      zoom = 17;
     }
     regions = ["전체", ...new Set(data.lines.map((l) => l.region))];
     keys = [...names, ...Object.keys(lines)].map((n, i) => ({
@@ -940,6 +943,30 @@ function locate(n) {
   zoom = 8;
   go(1);
 }
+function sharedInfo(n) {
+  const segments = [...diagramSegments(data.lines).values()].filter(
+    (e) => e.names.length > 1 && (e.a === n || e.b === n),
+  );
+  if (!segments.length) return "";
+  return (
+    '<details class="shared"><summary>선로 공유 구간 · ' +
+    segments.length +
+    "곳</summary>" +
+    segments
+      .map(
+        (e) =>
+          "<div><b>" +
+          esc(n) +
+          " – " +
+          esc(e.a === n ? e.b : e.a) +
+          "</b>" +
+          e.names.map(tag).join(" ") +
+          "</div>",
+      )
+      .join("") +
+    "</details>"
+  );
+}
 function mapPage() {
   const list = data.lines
     .filter((l) => region === "전체" || l.region === region)
@@ -994,8 +1021,8 @@ function mapPage() {
     "<small>" +
     (mapMode === "지리"
       ? "회색 선은 레일링크 전체 선로(기차 포함) · 색상 점은 전철 계통 확인 역"
-      : "단순화한 연결도 · 실제 선형과 다릅니다") +
-    " · 이중 원 환승 · 노선 선택 시 사각형은 급행 정차 · 삼각형 직전 정차역</small>" +
+      : "일반 노선도 · 나란한 선은 공유 구간") +
+    " · 큰 원은 환승역 · 노선 선택 시 사각형은 급행 정차 · 삼각형 직전 정차역</small>" +
     (selected
       ? '<div class="panel">' +
         row(
@@ -1011,6 +1038,7 @@ function mapPage() {
             }),
         ) +
         tags(selected) +
+        sharedInfo(selected) +
         (mapMode === "지리"
           ? "<small>" +
             (matchedStop(selected)
@@ -1064,7 +1092,7 @@ function setupMap() {
   if (geo) loadTracks();
   const ls = data.lines.filter((l) => region === "전체" || region === l.region),
     pts = {},
-    edges = [];
+    edges = geo ? new Map() : diagramSegments(ls);
   for (const l of ls)
     for (const r of l.routes) {
       r.stations.forEach((n, i) => {
@@ -1073,7 +1101,6 @@ function setupMap() {
           : data.layout[n];
         pts[n] ??= geo ? [x, -y * 1.26] : [x, y];
       });
-      if (!geo) edges.push([l, r.stations]);
     }
   const active = Object.keys(pts).filter(
     (n) => !focus || stations[n].lines.includes(focus),
@@ -1144,74 +1171,100 @@ function setupMap() {
       ctx.strokeStyle = css.getPropertyValue("--track").trim();
       ctx.stroke();
     }
-    function strokeSequence(ns) {
-      const path = [xy(ns[0])];
-      for (let i = 1; i < ns.length; i++) {
-        const [x, y] = xy(ns[i]),
-          [a, b] = path.at(-1);
-        const k = Math.min(Math.abs(x - a), Math.abs(y - b));
-        if (k && Math.abs(x - a) !== Math.abs(y - b)) {
-          const diagFirst = Math.abs(x - a) > Math.abs(y - b) === x > a;
-          path.push(
-            diagFirst
-              ? [a + Math.sign(x - a) * k, b + Math.sign(y - b) * k]
-              : [x - Math.sign(x - a) * k, y - Math.sign(y - b) * k],
-          );
-        }
-        path.push([x, y]);
-      }
-      ctx.moveTo(...path[0]);
-      for (let i = 1; i < path.length - 1; i++) {
-        const [a, b] = path[i - 1],
-          [x, y] = path[i],
-          [u, v] = path[i + 1];
-        ctx.arcTo(
-          x,
-          y,
-          u,
-          v,
-          Math.min(
-            8,
-            Math.hypot(x - a, y - b) * 0.23,
-            Math.hypot(u - x, v - y) * 0.23,
-          ),
+    const detail = zoom > 3 || focus;
+    const laneWidth = detail ? 3.15 : 1.25;
+    const pitch = laneWidth + (detail ? 1.15 : 0.5);
+    const radii = new Map(),
+      avoid = new Set();
+    const cellKey = (x, y) => Math.floor(x / 6) + Math.floor(y / 6) * 10000;
+    const chosenEdges = new Set();
+    if (highlight && chosen && !geo)
+      for (const leg of chosen) {
+        const path = sections(
+          lines[leg.line],
+          leg.stops.map((p) => p.n),
         );
+        for (let i = 1; i < path.length; i++)
+          chosenEdges.add(leg.line + segmentKey(path[i - 1], path[i]));
       }
-      ctx.lineTo(...path.at(-1));
+    const strokes = [];
+    for (const [key, edge] of edges) {
+      const { a, b, names } = edge;
+      const [x, y] = xy(a),
+        [u, v] = xy(b);
+      const pad = 18 + Math.hypot(x - u, y - v) * 0.4;
+      if (
+        Math.max(x, u) < -pad ||
+        Math.max(y, v) < -pad ||
+        Math.min(x, u) > w + pad ||
+        Math.min(y, v) > h + pad
+      )
+        continue;
+      const shared = names.length > 1;
+      if (shared)
+        for (const n of [a, b])
+          radii.set(
+            n,
+            Math.max(
+              radii.get(n) || 0,
+              ((names.length - 1) * pitch) / 2 + laneWidth * 0.5,
+            ),
+          );
+      names.forEach((name, i) => {
+        const bright = highlight
+          ? chosenEdges.has(name + key)
+          : !focus || focus === name;
+        const width = shared
+          ? laneWidth
+          : detail
+            ? highlight && bright
+              ? 5.5
+              : 4
+            : 1.9;
+        const curve = diagramCurve(
+          edge,
+          xy,
+          (i - (names.length - 1) / 2) * pitch,
+        );
+        strokes.push({ name, curve, width, bright });
+      });
     }
-    for (const [l, ns] of edges) {
-      const bold = !highlight && (!focus || focus === l.name);
-      ctx.globalAlpha = bold ? 1 : 0.12;
-      ctx.strokeStyle = l.color;
-      ctx.lineWidth = bold ? (zoom > 3 || focus ? 4.5 : 2) : 1;
+    for (const { name, curve, width, bright } of strokes.sort(
+      (a, b) => Number(a.bright) - Number(b.bright),
+    )) {
+      ctx.globalAlpha = bright ? 1 : 0.22;
+      ctx.strokeStyle = lines[name].color;
+      ctx.lineWidth = width;
+      const [p, q, r, s] = curve;
       ctx.beginPath();
-      // 45도 연결은 단순화 지도에서만 사용한다.
-      strokeSequence(ns);
+      ctx.moveTo(...p);
+      ctx.bezierCurveTo(...q, ...r, ...s);
       ctx.stroke();
+      if (!bright) continue;
+      const steps = Math.ceil(Math.hypot(p[0] - s[0], p[1] - s[1]) / 4);
+      for (let j = 0; j <= steps; j++) {
+        const t = j / steps,
+          k = 1 - t;
+        const at = (i) =>
+          k ** 3 * p[i] +
+          3 * k * k * t * q[i] +
+          3 * k * t * t * r[i] +
+          t ** 3 * s[i];
+        avoid.add(cellKey(at(0), at(1)));
+      }
     }
     ctx.globalAlpha = 1;
-    if (highlight && chosen && !geo)
-      for (const l of chosen) {
-        const path = sections(
-          lines[l.line],
-          l.stops.map((p) => p.n),
-        );
-        if (!path.length || path.some((n) => !pts[n])) continue;
-        ctx.beginPath();
-        ctx.lineWidth = 6;
-        ctx.strokeStyle = lines[l.line].color;
-        strokeSequence(path);
-        ctx.stroke();
-      }
     for (const e of activeEvents) {
       const [a, b] = e.between;
       if (!pts[a] || !pts[b]) continue;
       ctx.strokeStyle = "#e53e4c";
       ctx.lineWidth = 6;
       ctx.setLineDash([5, 5]);
-      if (!geo) {
+      if (edges.has(segmentKey(a, b))) {
         ctx.beginPath();
-        strokeSequence([a, b]);
+        const [p, q, r, s] = diagramCurve(edges.get(segmentKey(a, b)), xy, 0);
+        ctx.moveTo(...p);
+        ctx.bezierCurveTo(...q, ...r, ...s);
         ctx.stroke();
       }
       ctx.setLineDash([]);
@@ -1222,6 +1275,11 @@ function setupMap() {
       }
     }
     ctx.font = "600 12px system-ui,sans-serif";
+    for (const n of active) {
+      const [x, y] = xy(n);
+      for (const dx of [-4, 0, 4])
+        for (const dy of [-4, 0, 4]) avoid.add(cellKey(x + dx, y + dy));
+    }
     const labels = [],
       occupied = new Set();
     for (const n of [
@@ -1237,26 +1295,28 @@ function setupMap() {
       if (occupied.has(cell)) continue;
       occupied.add(cell);
       hit.push([n, x, y]);
-      const r =
+      const r = Math.max(
+        radii.get(n) || 0,
         n === selected
           ? 7
           : active.length > 140 && zoom < 3
             ? 1.6
             : stations[n].lines.length > 1
-              ? 4
-              : 2;
+              ? 4.7
+              : 2.5,
+      );
       ctx.fillStyle =
         geo && matchedStop(n)
           ? lines[focus || matchedStop(n).lines[0]].color
           : paper;
       ctx.strokeStyle =
         r < 3 ? lines[focus || stations[n].lines[0]].color : ink;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = geo || !detail ? 1 : 1.65;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 7);
       ctx.fill();
       ctx.stroke();
-      if (r > 3) {
+      if (r > 3 && geo) {
         ctx.beginPath();
         ctx.arc(x, y, 2, 0, 7);
         ctx.stroke();
@@ -1269,21 +1329,47 @@ function setupMap() {
         n !== selected
       )
         continue;
-      const width = ctx.measureText(n).width + 8;
-      if (
-        x > w - width ||
-        y < 16 ||
-        labels.some(
-          ([a, b, v]) => Math.abs(y - b) < 16 && x < a + v && a < x + width,
+      const width = ctx.measureText(n).width + 6;
+      const gap = r + 4;
+      const options = [
+        [x + gap, y - 5],
+        [x - width - gap, y - 5],
+        [x - width / 2, y - gap - 1],
+        [x - width / 2, y + gap + 12],
+        [x + gap, y + 13],
+        [x - width - gap, y + 13],
+      ];
+      let best,
+        score = Infinity;
+      for (const [a, b] of options) {
+        if (
+          a < 0 ||
+          a + width > w ||
+          b < 14 ||
+          b > h - 4 ||
+          labels.some(
+            ([l, t, v]) => Math.abs(b - t) < 17 && a < l + v && l < a + width,
+          )
         )
-      )
-        continue;
-      labels.push([x, y, width]);
+          continue;
+        let cost = 0;
+        for (let i = a; i < a + width; i += 5)
+          for (let j = b - 11; j <= b + 1; j += 5)
+            cost += Number(avoid.has(cellKey(i, j)));
+        if (cost < score) {
+          score = cost;
+          best = [a, b, width];
+        }
+        if (!cost) break;
+      }
+      if (best) labels.push([...best, n]);
+    }
+    for (const [x, y, , n] of labels) {
       ctx.strokeStyle = paper;
       ctx.lineWidth = 4;
-      ctx.strokeText(n, x + 6, y - 5);
+      ctx.strokeText(n, x + 3, y);
       ctx.fillStyle = ink;
-      ctx.fillText(n, x + 6, y - 5);
+      ctx.fillText(n, x + 3, y);
     }
     if (!showLive) return;
     background = ctx.getImageData(0, 0, c.width, c.height);
