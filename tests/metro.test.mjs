@@ -292,7 +292,12 @@ test("정밀 선로와 역 좌표의 저장본 일치", () => {
     );
 });
 
-import { diagramSegments, parallelPath, segmentKey } from "../geometry.mjs";
+import {
+  diagramSegments,
+  parallelPath,
+  segmentKey,
+  roundDiagram,
+} from "../geometry.mjs";
 test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선을 분리한다", () => {
   const edges = diagramSegments(data.lines);
   assert.deepEqual(
@@ -496,5 +501,24 @@ test("방면 선택과 무관하게 모든 출발편은 상행 왼쪽, 하행 �
         assert.ok(!right || down.includes(right));
       }
     }
+  }
+});
+
+test("안내도 모서리 처리 후에도 전 구간의 역 좌표와 직선 구간을 유지한다", () => {
+  const corner = [
+    [0, 0],
+    [20, 0],
+    [20, 20],
+  ];
+  const curve = roundDiagram(corner, 5);
+  assert.deepEqual(curve[1], [15, 0]);
+  assert.deepEqual(curve.at(-2), [20, 5]);
+  assert.deepEqual(curve[5], [18.75, 1.25]);
+  for (const path of Object.values(data.paths)) {
+    const rendered = roundDiagram(path, 1.4);
+    assert.deepEqual(rendered[0], path[0]);
+    assert.deepEqual(rendered.at(-1), path.at(-1));
+    assert.ok(rendered.flat().every(Number.isFinite));
+    if (path.length === 2) assert.deepEqual(rendered, path);
   }
 });

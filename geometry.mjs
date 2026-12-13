@@ -237,3 +237,29 @@ export function boardColumns(line, station, sides, selected) {
     return available.includes(selected) ? selected : available[0];
   });
 }
+
+// 안내도에서만 사용한다. 역 좌표는 유지하고 역 사이의 꺾임만 둥글게 잇는다.
+// 같은 점열을 선 그리기와 역명 충돌 검사 양쪽에서 사용한다.
+export function roundDiagram(path, radius) {
+  if (path.length < 3 || radius <= 0) return path;
+  const result = [path[0]];
+  for (let i = 1; i < path.length - 1; i++) {
+    const [x, y] = path[i];
+    const [ax, ay] = path[i - 1],
+      [bx, by] = path[i + 1];
+    const a = Math.hypot(ax - x, ay - y),
+      b = Math.hypot(bx - x, by - y);
+    const cut = Math.min(radius, a * 0.45, b * 0.45);
+    if (!cut) continue;
+    for (let j = 0; j <= 8; j++) {
+      const u = (cut * (1 - j / 8) ** 2) / a,
+        v = (cut * (j / 8) ** 2) / b;
+      result.push([
+        x + (ax - x) * u + (bx - x) * v,
+        y + (ay - y) * u + (by - y) * v,
+      ]);
+    }
+  }
+  result.push(path.at(-1));
+  return result;
+}
