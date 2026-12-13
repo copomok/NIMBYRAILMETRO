@@ -98,6 +98,8 @@ with sync_playwright() as p:
     pick('수원')
     click('지도')
     snap('panel')
+    assert t.locator('.panelActions button').all_text_contents()==['출발','경유','도착','상세']
+    t.get_by_label('도착 정보 새로고침').click()
     assert t.locator('.panel .arrivals small').all_text_contents()==['서호공원 방면','곡정 방면']
     assert t.locator('.panel .arrivals button').count()==4
     t.locator('.panel .arrivals button').first.click()
@@ -117,7 +119,7 @@ with sync_playwright() as p:
     t.locator('.lineChoices').get_by_role('button',name='장호원선').click()
     assert t.locator('.stationBand button').all_text_contents()==['곡정 ›']
     snap('terminal-panel')
-    click('역 상세')
+    t.locator('.panelActions').get_by_text('상세').click()
     assert t.locator('.boardTitle .tag').first.inner_text()=='장호원선'
     click('경로 검색')
     snap('planner')

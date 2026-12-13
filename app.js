@@ -948,7 +948,7 @@ function locate(n) {
 // 노선 표지에서만 접미사를 줄이고, 접근성 이름과 내부 키는 원문을 유지한다.
 function lineSign(k, active) {
   const color = lines[k].color;
-  const label = k.endsWith("호선") ? k : k.replace(/선$/, "");
+  const label = /^\d+호선$/.test(k) ? k.slice(0, -2) : k.replace(/선$/, "");
   return `<button data-act="${bind(() => {
     bandLine = k;
     if (focus) focus = k;
@@ -1023,19 +1023,25 @@ function stationPanel(n) {
   });
   const tabs = choices.map((k) => lineSign(k, k === name)).join("");
   return `<section class=panel aria-label="선택한 역">
- <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div>${btn(
-   "닫기",
-   () => {
-     selected = "";
-     bandLine = "";
-     render();
-   },
- )}</div>
- <div class=panelActions>${btn("역 상세", () => openStation(n, name), "chip")}${btn("출발", () => setStop("출발", n))}${btn("경유", () => setStop("경유", n))}${btn("도착", () => setStop("도착", n))}</div>
- ${mapMode === "지리" ? "<small>" + (matchedStop(n) ? "인게임 정차 순서와 역 ID 확인" : "역 DB 좌표 · 계통 대조 미확인") + "</small>" : ""}
+ <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div><span class="sourceLabel">시간표</span>
+ <button aria-label="도착 정보 새로고침" data-act="${bind(refreshPanelArrivals)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 10 0 0 1 19-2l-1-5m1 5-5-1M22 14a10 10 0 0 1-19 2l1 5m-1-5 5 1"/></svg></button>
+ <button aria-label="닫기" data-act="${bind(() => {
+   selected = "";
+   bandLine = "";
+   render();
+ })}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"/></svg></button></div>
  <div class=stationBand style="--rail:${l.color};--railText:${contrast(l.color)}">${nav[0]}<b>${esc(n)}</b>${nav[1]}</div>
  <div class="duo arrivals" data-line="${esc(name)}" aria-label="방면별 다음 열차"></div>
+ ${mapMode === "지리" ? "<small>" + (matchedStop(n) ? "인게임 정차 순서와 역 ID 확인" : "역 DB 좌표 · 계통 대조 미확인") + "</small>" : ""}
  </section>`;
+}
+function stationMenu(n) {
+  const item = (label, path, action) =>
+    btn(
+      `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${label}`,
+      action,
+    );
+  return `<div class="panelActions" role="group" aria-label="${esc(n)} 역 메뉴">${item("출발", "M5 19 19 5M7 5h12v12", () => setStop("출발", n))}${item("경유", "M3 12h18M12 3v18", () => setStop("경유", n))}${item("도착", "M19 5 5 19M17 19H5V7", () => setStop("도착", n))}${item("상세", "M4 12h.5M12 12h.5M20 12h.5", () => openStation(n, $(".arrivals").dataset.line))}</div>`;
 }
 function mapPage() {
   const list = data.lines
@@ -1073,7 +1079,9 @@ function mapPage() {
       render();
     }) +
     "</div>" +
-    '<canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
+    '<div class=mapStage><canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
+    (selected ? stationMenu(selected) : "") +
+    "</div>" +
     row(
       btn("− 축소", () => scale(0.65)) +
         btn("+ 확대", () => scale(1.6)) +
@@ -1188,6 +1196,19 @@ function setupMap() {
       (pts[n][0] - center[0]) * z + w / 2 + dx,
       (pts[n][1] - center[1]) * z + h / 2 + dy,
     ];
+    const menu = $(".panelActions");
+    if (menu && pts[selected]) {
+      const [x, y] = xy(selected);
+      const left = Math.max(
+        4,
+        Math.min(w - menu.offsetWidth - 4, x - menu.offsetWidth / 2),
+      );
+      menu.style.left = left + "px";
+      menu.style.top = y + "px";
+      menu.style.setProperty("--tip", x - left + "px");
+      menu.classList.toggle("below", y < menu.offsetHeight + 20);
+      menu.hidden = x < 0 || x > w || y < 0 || y > h;
+    }
     const css = getComputedStyle(c),
       ink = css.color,
       paper = css.backgroundColor;
