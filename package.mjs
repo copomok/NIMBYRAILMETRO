@@ -6,6 +6,8 @@ for (const file of [
   "manifest.json",
   "192.png",
   "512.png",
+  "ktx.png",
+  "srt.png",
   "style.css",
   "app.js",
   "core.mjs",
