@@ -98,6 +98,17 @@ with sync_playwright() as p:
     pick('수원')
     click('지도')
     snap('panel')
+    menu=t.locator('.panelActions').bounding_box()
+    assert menu['width']<=176 and menu['height']<=48
+    mode=t.locator('.panelMode')
+    times=t.locator('.arrivals em').all_text_contents()
+    mode.click()
+    assert mode.inner_text()=='현위치'
+    locations=t.locator('.arrivals em').all_text_contents()
+    assert len(locations)==4 and all(x.endswith(('정차','출발','접근','운행 전')) for x in locations)
+    snap('panel-position')
+    mode.click()
+    assert mode.inner_text()=='시간표' and t.locator('.arrivals em').all_text_contents()==times
     assert t.locator('.panelActions button').all_text_contents()==['출발','경유','도착','상세']
     t.get_by_label('도착 정보 새로고침').click()
     assert t.locator('.panel .arrivals small').all_text_contents()==['서호공원 방면','곡정 방면']
@@ -234,6 +245,19 @@ with sync_playwright() as p:
             assert pair.evaluate("e=>e.scrollWidth<=e.clientWidth")
             pair.get_by_text('남천안',exact=False).click()
             assert t.locator('.stationBand b').inner_text()=='남천안'
+            canvas=t.locator('canvas')
+            rect=canvas.bounding_box()
+            t.mouse.move(rect['x']+20,rect['y']+25)
+            t.mouse.down()
+            t.mouse.move(rect['x']+50,rect['y']+25)
+            t.mouse.up()
+            assert t.locator('.panel').is_visible()
+            canvas.tap(position={'x':rect['width']/2+110,'y':rect['height']/2-100})
+            assert not t.locator('.panel,.panelActions').count()
+            canvas.tap(position={'x':rect['width']/2+30,'y':rect['height']/2})
+            assert t.locator('.stationBand b').inner_text()=='남천안'
+            t.get_by_role('button',name='닫기',exact=True).click()
+            assert not t.locator('.panel,.panelActions').count()
     print(len(list(out.glob('*.png'))),'screens',errors)
     assert not errors
     b.close()

@@ -1858,6 +1858,21 @@ body[data-view="1"] .panel {
   display: block;
   margin: auto;
 }
+.panelHead .panelMode {
+  width: auto;
+  min-width: 48px;
+}
+.panelMode[aria-pressed="true"] .sourceLabel {
+  color: var(--paper);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.panel:has(.panelMode[aria-pressed="true"]) .arrivals em {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 0.86em;
+}
 .sourceLabel {
   font-size: 0.76rem;
   border: 1px solid currentColor;
@@ -1997,7 +2012,7 @@ body[data-view="1"] .panel {
 }
 .panelActions {
   position: absolute;
-  width: min(222px, 96%);
+  width: min(176px, 96%);
   transform: translateY(calc(-100% - 15px));
   background: #3d4047;
   color: white;
@@ -2023,9 +2038,10 @@ body[data-view="1"] .panel {
   transform: translateX(-50%) rotate(180deg);
 }
 .panelActions button {
-  padding: 7px 0;
+  padding: 3px 0;
+  min-height: 44px;
   color: white;
-  font-size: 0.85rem;
+  font-size: 0.76rem;
   font-weight: 500;
   border-radius: 0;
 }
@@ -2035,8 +2051,9 @@ body[data-view="1"] .panel {
 .panelActions svg {
   color: #d7d8db;
   stroke-width: 2.4;
-  width: 19px;
-  margin-bottom: 2px;
+  width: 16px;
+  height: 16px;
+  margin-bottom: 1px;
 }
 .panelActions button:last-child svg {
   stroke-width: 4;

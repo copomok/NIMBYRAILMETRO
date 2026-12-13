@@ -737,10 +737,7 @@ function arrivalButton({ trip: t, i, d }, time, compact) {
   const wait = remaining <= 0 ? "정차 중" : Math.ceil(remaining) + "분 후";
   const dest =
     ring(t) + esc(t.dest) + "행" + (t.cls ? " <em>" + grade(t) + "</em>" : "");
-  const pos = position(t, time);
-  const status = pos
-    ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state
-    : "운행 전";
+  const status = trainStatus(t, time);
   return btn(
     compact
       ? `<span>${dest}</span><time>${clock(d)} 출발</time>`
@@ -955,7 +952,21 @@ function lineSign(k, active) {
     render();
   })}" aria-label="${esc(k)}" aria-pressed="${active}" style="--rail:${color};--railText:${contrast(color)}"><span>${esc(label)}</span></button>`;
 }
+function trainStatus(t, time) {
+  const pos = position(t, time);
+  return pos
+    ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state
+    : "운행 전";
+}
 let bandLine = "";
+let panelPosition = false;
+function togglePanelMode() {
+  panelPosition = !panelPosition;
+  const button = $(".panelMode");
+  button.setAttribute("aria-pressed", String(panelPosition));
+  button.firstElementChild.textContent = panelPosition ? "현위치" : "시간표";
+  refreshPanelArrivals();
+}
 // 지도 전체를 다시 그리지 않고 선택한 노선의 도착 정보만 갱신한다.
 function refreshPanelArrivals() {
   const board = $(".panel .arrivals");
@@ -984,7 +995,11 @@ function refreshPanelArrivals() {
       const rows = list
         .map((a) => {
           const wait = a.trip.s[a.i].a - time;
-          const label = wait <= 0 ? "정차 중" : Math.ceil(wait) + "분 후";
+          const label = panelPosition
+            ? trainStatus(a.trip, time)
+            : wait <= 0
+              ? "정차 중"
+              : Math.ceil(wait) + "분 후";
           entries.push(a);
           return `<button>${gradeMark(a.trip)}${esc(a.trip.dest)} <em>${label}</em></button>`;
         })
@@ -996,6 +1011,14 @@ function refreshPanelArrivals() {
     const a = entries[i];
     button.onclick = () => openTrain(a.trip, a.i);
   });
+}
+function clearMapStation() {
+  if (!selected) return;
+  initialHub = selected;
+  selected = bandLine = "";
+  $(".panelActions")?.remove();
+  $(".panel")?.remove();
+  draw();
 }
 function stationPanel(n) {
   const choices = stations[n].lines.filter(
@@ -1023,13 +1046,9 @@ function stationPanel(n) {
   });
   const tabs = choices.map((k) => lineSign(k, k === name)).join("");
   return `<section class=panel aria-label="선택한 역">
- <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div><span class="sourceLabel">시간표</span>
+ <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div><button class="panelMode" aria-pressed="${panelPosition}" aria-label="시간표 기반 현위치 표시" data-act="${bind(togglePanelMode)}"><span class="sourceLabel">${panelPosition ? "현위치" : "시간표"}</span></button>
  <button aria-label="도착 정보 새로고침" data-act="${bind(refreshPanelArrivals)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 10 0 0 1 19-2l-1-5m1 5-5-1M22 14a10 10 0 0 1-19 2l1 5m-1-5 5 1"/></svg></button>
- <button aria-label="닫기" data-act="${bind(() => {
-   selected = "";
-   bandLine = "";
-   render();
- })}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"/></svg></button></div>
+ <button aria-label="닫기" data-act="${bind(clearMapStation)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"/></svg></button></div>
  <div class=stationBand style="--rail:${l.color};--railText:${contrast(l.color)}">${nav[0]}<b>${esc(n)}</b>${nav[1]}</div>
  <div class="duo arrivals" data-line="${esc(name)}" aria-label="방면별 다음 열차"></div>
  ${mapMode === "지리" ? "<small>" + (matchedStop(n) ? "인게임 정차 순서와 역 ID 확인" : "역 DB 좌표 · 계통 대조 미확인") + "</small>" : ""}
@@ -1177,6 +1196,7 @@ function setupMap() {
       for (const t of db?.byLine.get(l.name) || [])
         if (t.cls) for (const p of t.s) express.add(p.n);
   let hit = [],
+    labels = [],
     background,
     paintLive = () => {};
   draw = () => {
@@ -1361,8 +1381,8 @@ function setupMap() {
         ? chosen.flatMap((l) => [l.stops[0].n, l.stops.at(-1).n])
         : [],
     );
-    const labels = [],
-      occupied = new Set();
+    labels = [];
+    const occupied = new Set();
     for (const n of [
       selected,
       ...important,
@@ -1551,9 +1571,19 @@ function setupMap() {
     if (dist > 5) return;
     const near = ([, x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY),
       n = hit.sort((a, b) => near(a) - near(b))[0];
-    if (n && near(n) < 18) {
+    const label = labels.find(
+      ([x, y, width]) =>
+        e.offsetX >= x &&
+        e.offsetX <= x + width &&
+        e.offsetY >= y - 13 &&
+        e.offsetY <= y + 3,
+    );
+    const station =
+      n && near(n) < 8 ? n[0] : (label?.[3] ?? (n && near(n) < 18 ? n[0] : ""));
+    if (!station) return clearMapStation();
+    if (station !== selected) {
       bandLine = "";
-      selected = n[0];
+      selected = station;
       dx = dy = 0;
       render();
     }
