@@ -97,6 +97,22 @@ with sync_playwright() as p:
     click('역명 · 노선명 검색')
     pick('수원')
     click('지도')
+    # 누르는 동안과 포인터가 남아 있을 때 버튼의 원래 색이 유지된다.
+    def colors(button):
+        return button.evaluate("e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color]")
+    for selector in ['.neighbors button','.panelActions button','.arrivals button','nav button']:
+        button=t.locator(selector).first
+        original=colors(button)
+        button.hover()
+        t.mouse.down()
+        try:
+            assert colors(button)==original,selector
+        finally:
+            t.mouse.move(1,1)
+            t.mouse.up()
+        button.hover()
+        assert colors(button)==original,selector
+    t.mouse.move(1,1)
     snap('panel')
     menu=t.locator('.panelActions').bounding_box()
     assert menu['width']<=176 and menu['height']<=48
