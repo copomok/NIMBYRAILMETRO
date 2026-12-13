@@ -121,8 +121,6 @@ summary {
 button {
   text-align: center;
 }
-button:hover,
-button:active,
 .chip {
   background: var(--wash);
   color: var(--blue);
@@ -699,13 +697,18 @@ button,
 input,
 select {
   letter-spacing: inherit;
+}
+:is(button, input, select, summary, a, canvas, [role="button"]) {
   -webkit-tap-highlight-color: transparent;
+}
+button, summary {
+  -webkit-user-select: none;
+  user-select: none;
 }
 button:active {
   transform: scale(0.98);
 }
-.primary,
-.primary:hover {
+.primary {
   background: #394ce0;
   color: white;
 }
@@ -806,9 +809,6 @@ nav .on svg {
   stroke-width: 2.3;
   fill: var(--wash);
 }
-nav button:hover {
-  background: transparent;
-}
 body[data-view="0"] header,
 .hero {
   background: var(--brand);
@@ -871,15 +871,10 @@ body[data-view="0"] main {
   padding: 6px;
   min-height: 44px;
 }
-.quickTrip button:hover {
-  background: #ffffff18;
-  color: white;
-}
 .quickTrip .swap {
   color: #bcc6ff;
 }
-.routeBtn,
-.quickTrip .routeBtn:hover {
+.routeBtn {
   background: var(--mint);
   color: #112f4b;
   font-size: 0.92rem;
@@ -1246,8 +1241,7 @@ body[data-view="결과"] main {
 .mast h1:last-child {
   margin: 0;
 }
-.mast button:not(.tag),
-.back:hover {
+.mast button:not(.tag) {
   color: var(--mint);
   background: #ffffff12;
 }
@@ -1257,8 +1251,7 @@ header:has(.back) {
 header:has(.back) :is(img, b) {
   display: none;
 }
-header .back,
-header .back:hover {
+header .back {
   margin: 0;
   padding: 4px 0;
   display: flex;
@@ -1470,10 +1463,6 @@ body[data-view="2"] input {
   color: white;
   border-radius: 12px;
 }
-.resultTabs button:hover,
-.sheetTitle button:hover {
-  background: #ffffff20;
-}
 .resultTabs .active {
   background: var(--mint);
   color: #132454;
@@ -1636,10 +1625,6 @@ body[data-view="안내"] .primary {
 .mapTop .search svg {
   color: var(--blue);
 }
-.mapTop > button:first-child:hover {
-  background: #ffffff20;
-  color: white;
-}
 .mapTools {
   padding: 6px 10px 10px;
   gap: 6px;
@@ -1713,9 +1698,6 @@ header .back svg {
 }
 .jumps button {
   color: var(--blue);
-}
-.schedule .hour button:hover {
-  background: var(--wash);
 }
 body[data-view="안내"] .mast .tag {
   margin-right: 8px;
