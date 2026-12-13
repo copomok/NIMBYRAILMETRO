@@ -95,11 +95,17 @@ matchMetroStops(
 vm.runInContext(read("js/shared/nimbi_rail_domain.js"), context);
 for (const train of vm.runInContext("ALL_TRAINS", context)) {
   const brand = context.gc(train.grade);
-  if (brand !== "KTX" && brand !== "SRT") continue;
   for (const stop of train.stops) {
     const station = stations[stop.s];
     if (!station || !(stop.arr || stop.dep) || context.isPassStop(train, stop.s))
       continue;
+    // 간선 DB와 전철 계통의 실제 좌표가 다른 동명역은 연결하지 않는다.
+    const record = db[stop.s] || db[stop.s + "역"];
+    if (record?.lon && station.game &&
+        (Math.abs(record.lon - station.game.xy[0]) > 1e-5 ||
+         Math.abs(record.lat - station.game.xy[1]) > 1e-5)) continue;
+    station.railStop = true;
+    if (brand !== "KTX" && brand !== "SRT") continue;
     const brands = (station.highSpeed ??= []);
     if (!brands.includes(brand)) brands.push(brand);
     brands.sort();

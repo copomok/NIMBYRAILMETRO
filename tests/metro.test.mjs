@@ -625,3 +625,11 @@ test("고속철도 정차 표시는 계열별로 중복 없이 집계하고 통�
   assert.deepEqual(brands("천안"), ["KTX", "SRT"]);
   assert.equal(brands("장성"), undefined);
 });
+
+test("레일링크 연결은 일반열차 정차역도 포함하고 다른 지역 동명역은 제외한다", () => {
+  const stops = data.stations;
+  assert.equal(stops.수원.railStop, true);
+  assert.equal(stops.수원.highSpeed, undefined);
+  for (const name of ["금천", "덕천"]) assert.ok(!stops[name].railStop);
+  for (const s of Object.values(stops)) if (s.highSpeed) assert.ok(s.railStop);
+});

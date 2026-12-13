@@ -218,6 +218,13 @@ with sync_playwright() as p:
     snap('transfer')
     click('지도 보기')
     snap('highlight')
+    assert "검색 경로" in t.locator("main").inner_text()
+    click("경로 검색")
+    t.locator(".resultTabs").get_by_text("닫기").click()
+    click("노선도")
+    assert "검색 경로" not in t.locator("main").inner_text()
+    click("경로 검색")
+    run()
     click('경로 검색')
     for v in ('첫차','막차','최소시간'):
         click('검색 조건 변경')
