@@ -782,6 +782,13 @@ function arrivals(n) {
       .join("") || "시간표 미제공"
   );
 }
+function stationLocation(s) {
+  const point = s.game?.xy ?? s.xy;
+  if (!point) return "<small>위치 정보 미제공</small>";
+  const [lon, lat] = point;
+  const url = `https://www.openstreetmap.org/?mlat=${lat}&amp;mlon=${lon}#map=17/${lat}/${lon}`;
+  return `<div class="stationLocation">${glyph("pin")}<div><small>가상 역 위치 · 행정동 주소</small><div>${esc(s.address || "주소 정보 미제공")}</div></div><a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="실제 지도에서 역 위치 보기 (새 창)">실제 지도 ↗</a></div>`;
+}
 function detail() {
   const n = station,
     s = stations[n];
@@ -792,11 +799,12 @@ function detail() {
       "<div class=saveStation>" + star("역|" + n) + "</div>" + tags(n),
     ) +
     box(
-      row(
-        ["출발", "경유", "도착"]
-          .map((x) => btn(x, () => setStop(x, n), "grow chip"))
-          .join("") + btn("지도", () => locate(n)),
-      ),
+      stationLocation(s) +
+        row(
+          ["출발", "경유", "도착"]
+            .map((x) => btn(x, () => setStop(x, n), "grow chip"))
+            .join("") + btn("지도", () => locate(n)),
+        ),
     ) +
     btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on stationSchedule");
   const info = `<details id=info><summary><span>역 정보</span> <small>승강장 · 출입구 · 편의시설</small></summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
@@ -806,7 +814,7 @@ function detail() {
       save();
       go("근처");
     },
-  )}</details>`;
+  )}<p class="addrSource">주소는 가상 역의 ${s.game ? "인게임" : "역 DB"} 좌표를 실제 행정동 경계에 대조한 결과입니다. <a href="https://sgis.kostat.go.kr" target="_blank" rel="noopener">통계청 SGIS</a> 행정동 경계(공공누리 제1유형) · <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener">vuski/admdongkor</a> 가공, 2026.10.01 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p></details>`;
   return (
     head +
     info +

@@ -46,6 +46,16 @@ export function matchMetroStops(lines, stations, exported, map) {
     const [[id, matched]] = ids;
     const { lon, lat } = points.get(id),
       s = stations[name];
+    // 역 DB에 북한 동명역 좌표가 있는 두 역만 전철 계통에서 대조한 고유 역 ID로 교정한다.
+    if (
+      (name === "금천" &&
+        String(id) === "1125899927552002" &&
+        matched.has("안양마천선")) ||
+      (name === "덕천" &&
+        String(id) === "1125899978407938" &&
+        matched.has("서부산선"))
+    )
+      s.xy = [lon, lat];
     // 기존 역 좌표와 반올림 오차 이상 다르면 자동 대체하지 않는다.
     if (
       !s.xy ||

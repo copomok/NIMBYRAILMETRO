@@ -47,6 +47,23 @@ if (source) {
     });
   }
 }
+// 원본 보정본의 일곡→광주 연결은 실제 운행에 없다. 본선 순서와 기존 역 좌표를 재사용한다.
+const gwangju = lines.find((l) => l.name === "광주1호선");
+if (gwangju?.loop && gwangju.stations.at(-1) === "일곡") {
+  const seq = gwangju.stations;
+  const coords = new Map(
+    gwangju.routes.flatMap((r) => r.stations.map((n, i) => [n, r.xy[i]])),
+  );
+  if (seq.some((n) => !coords.has(n)))
+    throw Error("광주1호선 안내도 좌표 확인 필요");
+  Object.assign(gwangju, {
+    loop: false,
+    from: seq[0],
+    to: seq.at(-1),
+    n: seq.length,
+    routes: [{ stations: [...seq], xy: seq.map((n) => coords.get(n)) }],
+  });
+}
 const stations = {};
 for (const l of lines) {
   const e = schedule[l.name];
@@ -74,6 +91,10 @@ matchMetroStops(
   JSON.parse(read("data/nimbi_ingame_line_routes.json")),
   context.NIMBI_LATEST_MAP,
 );
+// 좌표가 바뀌면 기존 주소를 재사용하지 않는다.
+const districts = JSON.parse(fs.readFileSync("districts.json", "utf8"));
+for (const s of Object.values(stations))
+  s.address = districts[(s.game?.xy ?? s.xy)?.join(",")];
 // Railrink buildRailNetwork의 geometry는 같은 저장본의 원시 경로만 포함한다.
 // 간선 전용 보정선(renderGeometry)과 근접 연결은 넣지 않는다.
 const latestMap = context.NIMBI_LATEST_MAP;

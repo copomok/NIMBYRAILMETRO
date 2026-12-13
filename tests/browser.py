@@ -69,6 +69,8 @@ with sync_playwright() as p:
     t.fill('#q','ㅅㅇ')
     snap('search')
     pick('수원')
+    assert '매산동' in t.locator('.stationLocation').inner_text()
+    assert 'mlat=' in t.locator('.stationLocation a').get_attribute('href')
     snap('station')
     assert t.locator('.boardTitle .tag').all_text_contents()==['경부선','성남화성선','장호원선']
     assert t.locator('.lineBoard').first.locator('.direction button:first-child').all_text_contents()==['서호공원 방면','곡정 방면']

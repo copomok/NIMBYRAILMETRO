@@ -587,3 +587,33 @@ test("중간 정차역을 통과하는 열차와 반대편 열차는 각 선로�
   const [a, b] = lineMarkers(line, trips, 4)[0];
   assert.deepEqual([a.down, a.row, b.down, b.row], [true, 0.5, false, 1.5]);
 });
+
+test("광주1호선은 평동에서 일곡까지 11역이며 광주로 순환하지 않는다", () => {
+  const line = data.lines.find((l) => l.name === "광주1호선");
+  const seq =
+    "평동 광주 공항 광주시청 유스퀘어 임동 광주중앙 전남대 오치 예향 일곡".split(
+      " ",
+    );
+  assert.deepEqual(
+    [line.from, line.to, line.n, line.loop],
+    ["평동", "일곡", 11, false],
+  );
+  assert.deepEqual(
+    line.routes.map((r) => r.stations),
+    [seq],
+  );
+  assert.deepEqual(stationNeighbors(line, "일곡"), [["예향"], []]);
+  assert.ok(!diagramSegments([line]).has(segmentKey("일곡", "광주")));
+  for (const trip of db.byLine.get(line.name))
+    for (let i = 1; i < trip.s.length; i++)
+      assert.equal(
+        Math.abs(seq.indexOf(trip.s[i].n) - seq.indexOf(trip.s[i - 1].n)),
+        1,
+      );
+});
+test("역 위치와 행정동 주소가 연결되고 동명역은 전철 좌표를 사용한다", () => {
+  for (const [n, s] of Object.entries(data.stations)) assert.ok(s.address, n);
+  assert.match(data.stations.금천.address, /서울특별시 금천구/);
+  assert.match(data.stations.덕천.address, /부산광역시 북구/);
+  assert.match(data.stations.일곡.address, /북구 일곡동/);
+});

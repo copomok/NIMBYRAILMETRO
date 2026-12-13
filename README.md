@@ -49,3 +49,7 @@ python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 - 지리 지도에서 기차를 포함한 전체 선로는 회색으로만 표시한다. 역과 전철 계통의 대응은 선로 소유를 뜻하지 않는다. 경로 검색은 별도 시간표를 사용한다.
 - 일반 노선도는 layout.mjs에서 역 간격과 분기 각도를 조정한다. 역 사이 화면 거리는 실제 거리와 다르다.
 - 홈 오른쪽 위 설치 아이콘으로 설치하거나 기기별 안내를 확인한다. 첫 온라인 방문에서 서비스워커가 전체 자료를 저장한 뒤 오프라인에서도 노선도, 경로 검색, 열차 위치 바로가기를 열 수 있다.
+
+### 역 상세 주소 갱신
+
+통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 [vuski/admdongkor 2026-10-01](https://github.com/vuski/admdongkor/tree/master/ver20261001) 자료([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))를 사용한다. 네트워크 빌드 후 해당 버전의 GeoJSON으로 `node address-index.mjs HangJeongDong_ver20261001.geojson`을 실행하고 앱을 다시 빌드한다. `districts.json`에는 가상 역 좌표가 속한 행정구역명만 저장한다. 실제 철도역의 도로명 주소와 다를 수 있다.
