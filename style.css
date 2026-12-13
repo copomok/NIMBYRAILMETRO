@@ -1825,25 +1825,46 @@ body[data-view="안내"] .mast .tag {
   color: var(--alert);
 }
 body[data-view="1"] .panel {
+  bottom: var(--navHeight);
   position: fixed;
   width: min(100%, 780px);
   background: var(--paper);
-  box-shadow: 0 -4px 32px #111d451c;
-  bottom: var(--navHeight);
-  border: 0;
-  border-radius: 20px 20px 0 0;
-  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 8px #13192710;
   max-height: calc(85dvh - var(--navHeight));
   overflow: auto;
 }
 .panelHead {
-  padding: 0 8px 0 0;
-  gap: 4px;
+  gap: 0;
+  padding-right: 6px;
+  border-bottom: 1px solid var(--line);
 }
 .panelHead > button {
   flex: none;
-  font-size: 0.85rem;
-  color: var(--muted);
+  width: 44px;
+  height: 48px;
+  padding: 0;
+  color: var(--ink);
+}
+.panelHead svg,
+.panelActions svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+  margin: auto;
+}
+.sourceLabel {
+  font-size: 0.76rem;
+  border: 1px solid currentColor;
+  color: var(--blue);
+  padding: 3px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 .lineChoices {
   position: relative;
@@ -1860,32 +1881,67 @@ body[data-view="1"] .panel {
 }
 .lineChoices button {
   flex: none;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0;
-  border-radius: 24px;
+  position: relative;
 }
 .lineChoices button span {
-  display: block;
-  background: var(--rail);
-  color: var(--railText);
-  border-radius: 24px;
-  padding: 6px 14px;
-  min-width: 54px;
-  font-size: 0.9rem;
-  letter-spacing: -0.025em;
-  font-weight: 750;
+  display: grid;
+  place-items: center;
+  border: 1.6px solid var(--rail);
+  color: color-mix(in srgb, var(--rail) 61%, var(--ink));
+  border-radius: 30px;
+  padding: 0 8px;
+  min-width: 32px;
+  height: 2.2em;
+  font-size: 0.87rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 .lineChoices [aria-pressed="true"] span {
-  outline: 2px solid var(--rail);
-  outline-offset: 2px;
+  background: var(--rail);
+  color: var(--railText);
+}
+.lineChoices [aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: 8%;
+  right: 8%;
+  height: 2px;
+  background: var(--ink);
 }
 .panel .stationBand {
-  margin: 8px 0 0;
-  padding: 8px;
-  gap: 6px;
-  grid-template-columns: minmax(0, 1fr) minmax(24%, auto) minmax(0, 1fr);
+  margin: 10px 12px 4px;
+  background: transparent;
+  position: relative;
+  isolation: isolate;
+  padding: 0 6px;
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr) minmax(34%, auto) minmax(0, 1fr);
   border: 0;
+  min-height: 46px;
+}
+.panel .stationBand::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  height: 30px;
+  background: var(--rail);
+  border-radius: 20px;
+  z-index: -1;
+}
+.panel .stationBand b {
+  border: 2px solid var(--rail);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.neighbors:first-child {
+  justify-content: flex-start;
+}
+.neighbors:last-child {
+  justify-content: safe flex-end;
 }
 .panel .stationBand:has(.neighbors button + span) {
   grid-template-columns: minmax(0, 1fr) 23% minmax(0, 1fr);
@@ -1931,14 +1987,59 @@ body[data-view="1"] .panel {
     padding: 6px;
   }
 }
-.panelActions {
-  padding: 0 12px;
+.mapStage {
+  position: relative;
+  overflow: hidden;
+}
+.panelActions:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
+  grid-template-columns: repeat(4, 1fr);
+}
+.panelActions {
+  position: absolute;
+  width: min(222px, 96%);
+  transform: translateY(calc(-100% - 15px));
+  background: #3d4047;
+  color: white;
+  border-radius: 6px;
+  box-shadow: 0 2px 7px #0003;
+}
+.panelActions::after {
+  content: "";
+  position: absolute;
+  left: var(--tip);
+  bottom: -7px;
+  transform: translateX(-50%);
+  border: 8px solid transparent;
+  border-bottom: 0;
+  border-top-color: #3d4047;
+}
+.panelActions.below {
+  transform: translateY(15px);
+}
+.panelActions.below::after {
+  top: -7px;
+  bottom: auto;
+  transform: translateX(-50%) rotate(180deg);
 }
 .panelActions button {
-  padding: 6px;
+  padding: 7px 0;
+  color: white;
+  font-size: 0.85rem;
+  font-weight: 500;
+  border-radius: 0;
+}
+.panelActions button + button {
+  border-left: 1px solid #0002;
+}
+.panelActions svg {
+  color: #d7d8db;
+  stroke-width: 2.4;
+  width: 19px;
+  margin-bottom: 2px;
+}
+.panelActions button:last-child svg {
+  stroke-width: 4;
 }
 @media (max-width: 360px) {
   .side {
