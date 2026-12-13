@@ -123,7 +123,9 @@ with sync_playwright() as p:
     assert t.locator('.panel .arrivals small').all_text_contents()==['서호공원 방면','곡정 방면']
     assert t.locator('.panel .arrivals button').count()==4
     t.locator('.panel .arrivals button').first.click()
-    t.locator('.tripStops').wait_for()
+    assert t.locator('.schedule .sheetTitle b').inner_text()=='수원 · 경부선'
+    assert t.locator('.schedule .headings > div').count()==2
+    snap('map-station-table')
     t.locator('.sheetTitle button').first.click()
     assert not any(word in t.locator('.panel').inner_text() for word in ['상행','하행','선로 공유 구간'])
     assert t.evaluate("Math.abs(document.querySelector('.panel').getBoundingClientRect().bottom-document.querySelector('nav').getBoundingClientRect().top)<1")

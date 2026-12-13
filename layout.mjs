@@ -268,8 +268,8 @@ export function diagram(lines) {
       서빙고: [9, 12],
       반포: [9, 16],
       후암: [0, 7],
-      이태원: [2, 9],
-      녹사평: [4, 7],
+      이태원: [2, 7],
+      녹사평: [4, 9],
       이촌: [-1, 13],
       한강로: [-7, 7],
       노량진: [-15, 12],
@@ -574,6 +574,15 @@ function straighten(layout, lines, fixed) {
         if (chain.length > 1) improve(chain, 2);
       }
     }
+  }
+  // 인게임에서 평택안성선은 평택 동쪽으로 이어지며 남평택은 별도 분기다.
+  const corridor = "평택 신평택 평택시청 평택대 용이 공도 중앙대".split(" ");
+  if (layout.남평택 && corridor.every((n) => layout[n])) {
+    const [x, y] = layout.평택;
+    const trial = { ...layout, 남평택: [x + 6, y + 6] };
+    corridor.forEach((n, i) => (trial[n] = [x + 4 * i, y]));
+    if (new Set(Object.values(trial).map(String)).size === names.length)
+      return trial;
   }
   return layout;
 }

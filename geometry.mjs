@@ -129,16 +129,42 @@ export function diagramSegments(lines) {
 }
 
 // 평행 이동한 두 직선의 교점을 모서리로 써서 공유 구간의 간격과 각도를 유지한다.
-export function parallelPath(path, offset) {
+export function parallelPath(path, offset, pinStart = false, pinEnd = false) {
   if (!offset) return path;
   const normals = path.slice(1).map(([x, y], i) => {
     const [a, b] = path[i],
       len = Math.hypot(x - a, y - b);
     return [(b - y) / len, (x - a) / len];
   });
+  // 직선 분기는 단일 노선 쪽 끝만 45도로 복귀시켜 역 중심에서 잇는다.
+  if (path.length === 2 && (pinStart || pinEnd)) {
+    const [a, b] = normals[0];
+    const [[x, y], [u, v]] = path;
+    const d = Math.min(Math.abs(offset), Math.hypot(u - x, v - y) * 0.4);
+    const k = Math.sign(offset) * d;
+    return [
+      ...(pinStart ? [path[0]] : []),
+      [x + a * k + (pinStart ? b * d : 0), y + b * k - (pinStart ? a * d : 0)],
+      [u + a * k - (pinEnd ? b * d : 0), v + b * k + (pinEnd ? a * d : 0)],
+      ...(pinEnd ? [path[1]] : []),
+    ];
+  }
   return path.map(([x, y], i) => {
     const [a, b] = normals[i - 1] ?? normals[0],
       [u, v] = normals[i] ?? normals.at(-1);
+    // 분기 반대쪽의 단일 노선 역은 중심에 고정하고, 인접 직선의 교점만 옮긴다.
+    if (path.length > 2) {
+      if ((pinStart && i === 0) || (pinEnd && i === path.length - 1))
+        return [x, y];
+      const left = pinStart && i === 1 ? 0 : offset;
+      const right = pinEnd && i === path.length - 2 ? 0 : offset;
+      const det = a * v - b * u;
+      if (left !== right && Math.abs(det) > 1e-8)
+        return [
+          x + (left * v - right * b) / det,
+          y + (right * a - left * u) / det,
+        ];
+    }
     const k = offset / (1 + a * u + b * v);
     return [x + k * (a + u), y + k * (b + v)];
   });
@@ -236,30 +262,4 @@ export function boardColumns(line, station, sides, selected) {
     const available = names.filter((n) => sides.has(n));
     return available.includes(selected) ? selected : available[0];
   });
-}
-
-// 안내도에서만 사용한다. 역 좌표는 유지하고 역 사이의 꺾임만 둥글게 잇는다.
-// 같은 점열을 선 그리기와 역명 충돌 검사 양쪽에서 사용한다.
-export function roundDiagram(path, radius) {
-  if (path.length < 3 || radius <= 0) return path;
-  const result = [path[0]];
-  for (let i = 1; i < path.length - 1; i++) {
-    const [x, y] = path[i];
-    const [ax, ay] = path[i - 1],
-      [bx, by] = path[i + 1];
-    const a = Math.hypot(ax - x, ay - y),
-      b = Math.hypot(bx - x, by - y);
-    const cut = Math.min(radius, a * 0.45, b * 0.45);
-    if (!cut) continue;
-    for (let j = 0; j <= 8; j++) {
-      const u = (cut * (1 - j / 8) ** 2) / a,
-        v = (cut * (j / 8) ** 2) / b;
-      result.push([
-        x + (ax - x) * u + (bx - x) * v,
-        y + (ay - y) * u + (by - y) * v,
-      ]);
-    }
-  }
-  result.push(path.at(-1));
-  return result;
 }

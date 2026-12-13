@@ -292,12 +292,7 @@ test("정밀 선로와 역 좌표의 저장본 일치", () => {
     );
 });
 
-import {
-  diagramSegments,
-  parallelPath,
-  segmentKey,
-  roundDiagram,
-} from "../geometry.mjs";
+import { diagramSegments, parallelPath, segmentKey } from "../geometry.mjs";
 test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선을 분리한다", () => {
   const edges = diagramSegments(data.lines);
   assert.deepEqual(
@@ -504,21 +499,50 @@ test("방면 선택과 무관하게 모든 출발편은 상행 왼쪽, 하행 �
   }
 });
 
-test("안내도 모서리 처리 후에도 전 구간의 역 좌표와 직선 구간을 유지한다", () => {
-  const corner = [
-    [0, 0],
-    [20, 0],
-    [20, 20],
-  ];
-  const curve = roundDiagram(corner, 5);
-  assert.deepEqual(curve[1], [15, 0]);
-  assert.deepEqual(curve.at(-2), [20, 5]);
-  assert.deepEqual(curve[5], [18.75, 1.25]);
-  for (const path of Object.values(data.paths)) {
-    const rendered = roundDiagram(path, 1.4);
-    assert.deepEqual(rendered[0], path[0]);
-    assert.deepEqual(rendered.at(-1), path.at(-1));
-    assert.ok(rendered.flat().every(Number.isFinite));
-    if (path.length === 2) assert.deepEqual(rendered, path);
+test("수진 분기에서 고등과 탄천의 선로 중심과 45도 각도를 유지한다", () => {
+  for (const n of ["고등", "탄천"]) {
+    const path = data.paths[segmentKey(n, "수진")];
+    const start =
+      path[0] === data.layout[n] || String(path[0]) === String(data.layout[n]);
+    const shifted = parallelPath(path, 0.25, start, !start);
+    assert.deepEqual(shifted.at(start ? 0 : -1), data.layout[n]);
+    for (let i = 1; i < shifted.length; i++) {
+      const dx = shifted[i][0] - shifted[i - 1][0],
+        dy = shifted[i][1] - shifted[i - 1][1];
+      assert.ok(Math.abs(Math.sin(4 * Math.atan2(dy, dx))) < 1e-8);
+    }
+  }
+});
+test("평택시청은 평택과 평택대 사이의 동서축에 위치한다", () => {
+  const corridor = "평택 신평택 평택시청 평택대 용이 공도 중앙대".split(" ");
+  corridor.forEach((n, i) => {
+    assert.equal(data.layout[n][1], data.layout.평택[1]);
+    if (i) assert.ok(data.layout[n][0] > data.layout[corridor[i - 1]][0]);
+  });
+});
+test("직선 분기 단일 노선 쪽은 45도로 역 중심에 연결된다", () => {
+  for (const [a, b] of [
+    ["김포공항", "오정"],
+    ["고읍", "의정부"],
+    ["부산", "청학"],
+  ]) {
+    const path = data.paths[segmentKey(a, b)];
+    const pin = (point) =>
+      [a, b].some(
+        (n) =>
+          data.stations[n].lines.length === 1 &&
+          String(data.layout[n]) === String(point),
+      );
+    const curve = parallelPath(path, 0.3, pin(path[0]), pin(path.at(-1)));
+    assert.equal(curve.length, 3);
+    const end = pin(path[0]) ? 0 : -1;
+    assert.deepEqual(curve.at(end), path.at(end));
+    const angle = ([x, y], [u, v]) => Math.atan2(v - y, u - x);
+    assert.ok(
+      Math.abs(
+        Math.cos(angle(curve[0], curve[1]) - angle(curve[1], curve[2])) -
+          Math.SQRT1_2,
+      ) < 1e-8,
+    );
   }
 });
