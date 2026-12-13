@@ -2062,217 +2062,129 @@ body[data-view="1"] .panel {
   }
 }
 
-/* 님비레일 전철 노선 상세 */
-body[data-view="3"] header {
-  display: none;
-}
-body[data-view="3"] main {
-  padding-inline: 12px;
-  --liveSurface: var(--paper);
-  --livePanel: var(--wash);
-}
-:root[data-theme="다크"] body[data-view="3"] {
-  --bg: #08111b;
-  --ink: #edf4ff;
-  --line: #263646;
-  --paper: #101e2d;
-  --muted: #a7b6c8;
-}
-:root[data-theme="다크"] body[data-view="3"] main {
-  --livePanel: #192b3c;
-}
-body[data-view="3"] nav {
-  background: var(--bg);
-  box-shadow: none;
-}
-.liveToolbar,
-.liveNav,
-.liveCard > div,
-.liveSwitch,
-.liveLegend {
+/* 메트로 열차 위치 */
+.mast .liveCatalogBtn {
+  position: absolute;
+  right: 16px;
+  top: 4px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  font-size: 0.86rem;
+  min-height: 42px;
+  padding: 6px 10px;
 }
-.liveToolbar {
-  margin: 0 -12px;
-  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
-  border-bottom: 1px solid var(--line);
-  gap: 7px;
-}
-.liveToolbar > span {
-  display: grid;
-  place-items: center;
-  background: var(--livePanel);
-  border-radius: 6px;
-  width: 30px;
-  height: 30px;
-  color: #80bafe;
-}
-.liveToolbar svg {
-  width: 17px;
-  height: 17px;
-  margin: auto;
-}
-.liveToolbar button,
-.liveNav button,
-.liveSwitch button,
-.liveCard button {
-  border: 1px solid var(--line);
-  background: var(--liveSurface);
-  border-radius: 10px;
-  min-height: 0;
-  color: var(--ink);
-  padding: 0;
-}
-.liveToolbar button {
-  width: 38px;
-  height: 38px;
-  border-color: color-mix(in srgb, var(--muted) 34%, var(--line));
-  border-radius: 8px;
-}
-.liveToolbar button:first-of-type {
-  margin-inline: auto;
+.liveCatalogBtn svg {
+  width: 16px;
 }
 .liveView {
-  padding-top: 30px;
   --accent: color-mix(in srgb, var(--mc) 75%, var(--ink));
 }
-.liveNav {
-  margin-bottom: 12px;
+.liveCard.box {
+  margin-top: -28px;
+  position: relative;
+  padding: 12px 12px 6px;
 }
-.liveNav button {
-  height: 40px;
-  width: 38px;
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-.liveNav button:first-child {
-  margin-right: auto;
-  width: auto;
-  height: 35px;
-  background: var(--livePanel);
-  color: var(--ink);
-  padding: 0 14px;
-  font-size: 0.79rem;
-}
-.liveCard {
-  background: var(--liveSurface);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--mc);
-  padding: 16px;
-  border-radius: 9px;
-}
-.liveCard i {
-  background: var(--mc);
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-.liveCard h1 {
-  font-size: 1.06rem;
-  color: var(--ink);
-  margin: 0;
-  font-weight: 750;
-}
-.liveCard small {
-  margin-left: auto;
-  font-size: 0.72rem;
-}
-.liveRoute {
-  font-size: 0.79rem;
-  color: var(--muted);
-  margin-top: 4px;
-  font-weight: 600;
-}
-.liveCard .liveStats {
-  margin-top: 7px;
-  gap: 4px 14px;
-  font-size: 0.72rem;
-  color: var(--muted);
-  flex-wrap: wrap;
-}
-.liveStats b {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.liveCard button {
-  color: var(--accent);
-  border-color: var(--mc);
-  margin-top: 11px;
-  padding: 8px 14px;
-  font-size: 0.79rem;
-  font-weight: 700;
-}
-.liveSwitch {
-  margin: 16px 4px 2px;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-.liveSwitch button {
-  background: var(--livePanel);
-  color: var(--muted);
-  padding: 3px 10px;
-  font-size: 0.88rem;
-}
-.liveSwitch button[role] {
-  border-radius: 22px;
-  padding: 4px 11px 4px 5px;
+.liveNav,
+.liveStatus,
+.liveLegend,
+.catalogLine {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.72rem;
-  font-weight: 800;
 }
-.liveSwitch button[aria-checked="true"] {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--mc) 50%, var(--line));
-}
-.liveSwitch i {
-  width: 26px;
-  height: 15px;
-  border-radius: 10px;
-  background: var(--muted);
-  position: relative;
-}
-.liveSwitch i:before {
-  content: "";
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  left: 1.5px;
-  top: 1.5px;
-  border-radius: 50%;
-  background: white;
-}
-.liveSwitch [aria-checked="true"] i {
-  background: var(--mc);
-}
-.liveSwitch [aria-checked="true"] i:before {
-  left: 12.5px;
-}
-.liveSwitch span:not(.sr) {
-  margin-left: auto;
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-.liveSwitch b {
-  font-size: 0.88rem;
-  color: var(--accent);
-}
+.liveNav,
 .liveLegend {
   justify-content: space-between;
-  margin: 4px 4px 0;
-  font-weight: 800;
-  color: var(--muted);
-  font-size: 0.65rem;
 }
-.liveLegend span:last-child {
-  color: #e8863d;
+.liveNav {
+  text-align: center;
+}
+.liveNav h2 {
+  margin: 0 0 4px;
+}
+.liveNav .tag {
+  font-size: 1rem;
+}
+.liveNav button,
+.liveStatus button {
+  color: var(--blue);
+  flex: none;
+  min-width: 42px;
+  padding: 8px;
+}
+.liveNav button:first-child svg {
+  transform: rotate(180deg);
+}
+.liveStats {
+  display: flex;
+  justify-content: space-evenly;
+  text-align: center;
+  margin: 14px 0 6px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.liveStats span {
+  flex: 1;
+}
+.liveStats span + span {
+  border-left: 1px solid var(--line);
+}
+.liveStats b {
+  display: block;
+  color: var(--ink);
+  font-size: 0.94rem;
+  margin-top: 3px;
+}
+.liveStatus {
+  font-size: 0.84rem;
+  font-weight: 600;
+  padding-left: 4px;
+  gap: 3px;
+}
+.liveStatus b {
+  color: var(--blue);
+  font-size: 1.06rem;
+}
+.liveStatus svg {
+  width: 18px;
+  height: 18px;
+  margin: 0 auto;
+}
+.liveStatus > svg {
+  margin: 0 4px 0 0;
+  color: var(--blue);
+}
+.liveStatus .chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 6px 10px;
+  min-height: 38px;
+}
+.catalogLine {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  text-align: left;
+}
+.catalogLine small {
+  font-weight: 500;
+}
+.liveLegend {
+  display: flex;
+  margin: 18px 4px 0;
+  font-size: 0.8rem;
+  color: var(--ink);
+  font-weight: 700;
 }
 .liveLegend small {
-  font-size: 0.54rem;
-  font-weight: 500;
+  font-size: 0.7rem;
+}
+.liveLegend span:last-child {
+  color: var(--alert);
 }
 .liveTracks {
   position: relative;
@@ -2292,8 +2204,7 @@ body[data-view="3"] nav {
   padding: 0;
 }
 .liveTracks .liveStop,
-.liveTracks .liveTrain,
-.liveLinks {
+.liveTracks .liveTrain {
   position: absolute;
   transform: translateY(-50%);
 }
@@ -2336,48 +2247,14 @@ body[data-view="3"] nav {
   outline: 1.5px solid color-mix(in srgb, var(--ink) 40%, transparent);
   outline-offset: 1px;
 }
-.liveLinks {
-  left: 28%;
-  right: 0;
-  display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.liveLinks button {
-  flex: none;
-}
-.liveLinks .tag {
-  font-size: 0.62rem;
-}
 .liveView > small {
   display: block;
   text-align: center;
   font-size: 0.72rem;
 }
-@media (max-width: 355px) {
-  .liveCard {
-    padding: 12px;
-  }
-  .liveCard .liveStats {
-    gap: 4px 8px;
-  }
-  .liveSwitch {
-    gap: 5px;
-    margin-inline: 0;
-  }
-  .liveSwitch button[role] {
-    padding-right: 6px;
-  }
-}
-
 .liveTracks .liveTrain:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
-}
-.liveToolbar button:first-of-type {
-  margin-left: auto;
-  margin-right: auto;
 }
 .liveTracks .liveTrain.up {
   max-width: 36%;

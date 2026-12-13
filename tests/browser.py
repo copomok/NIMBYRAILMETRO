@@ -250,19 +250,17 @@ with sync_playwright() as p:
     click('열차 위치')
     snap('live')
     t.get_by_role('button',name='다음 노선').click()
-    assert t.locator('.liveCard h1').inner_text()=='개봉서정선'
+    assert t.locator('.liveCard .tag').inner_text()=='개봉서정선'
     assert t.locator('.liveStats b').all_text_contents()==['4:39','23:29','8분','8분']
     assert t.locator('.liveStop').count()==19
-    assert t.locator('.liveTrain').count()==int(t.locator('.liveSwitch b').inner_text())
-    t.get_by_role('switch').click()
-    assert not t.locator('.liveTrain').count()
-    snap('live-off')
-    t.get_by_role('switch').click()
-    t.get_by_role('button',name='테마 전환').click()
-    snap('live-dark')
-    t.get_by_role('button',name='테마 전환').click()
+    assert t.locator('.liveTrain').count()==int(t.locator('.liveStatus b').inner_text())
+    assert t.locator('header').is_visible()
+    assert not t.locator('[role=switch],.liveToolbar').count()
+    t.get_by_role('button',name='위치 새로고침').click()
+    assert t.locator('.liveTrain').count()>0
     t.get_by_role('button',name='이전 노선').click()
-    t.locator('.liveNav button').first.click()
+    click('노선 목록')
+    select('지역','수도권')
     snap('line-list')
     t.locator('.item').filter(has_text='강서선').first.click()
     t.locator('.liveTracks button.liveTrain').first.click()
