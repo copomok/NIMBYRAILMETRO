@@ -305,7 +305,7 @@ with sync_playwright() as p:
     t.context.set_offline(False)
     t.wait_for_function('navigator.onLine')
     assert t.locator('aside').inner_text().strip()==''
-    for n,line in [('천안','경부선'),('서울','GTX-C'),('김포공항','신강서선')]:
+    for n,line in [('천안','경부선'),('서울','GTX-C'),('김포공항','신강서선'),('공항','광주1호선')]:
         click('홈')
         click('역명 · 노선명 검색')
         pick(n)
@@ -316,6 +316,12 @@ with sync_playwright() as p:
             assert choices.evaluate("e=>e.scrollWidth>e.clientWidth && e.scrollLeft>0")
         if n=='김포공항':
             assert choices.locator('[aria-pressed=true]').inner_text()=='신강서'
+        if n=='공항':
+            for number in ('1','2'):
+                sign=choices.get_by_role('button',name='광주'+number+'호선',exact=True)
+                assert sign.inner_text()==number
+                sign.click()
+                assert t.locator('.arrivals').get_attribute('data-line')=='광주'+number+'호선'
         snap('map-'+n)
         if n=='김포공항': check_zoom_anchor()
         if n=='천안':
