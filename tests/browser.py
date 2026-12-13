@@ -345,6 +345,28 @@ with sync_playwright() as p:
             assert t.locator('.stationBand b').inner_text()=='남천안'
             t.get_by_role('button',name='닫기',exact=True).click()
             assert not t.locator('.panel,.panelActions').count()
+    for first,second,scheme in [('출발','도착','dark'),('도착','출발','light')]:
+        t.emulate_media(color_scheme=scheme)
+        t.goto(os.environ.get('URL','http://127.0.0.1:8789/NIMBYRAILMETRO/'))
+        t.get_by_text('지금 운행 중').wait_for()
+        click('역명 · 노선명 검색')
+        pick('천안')
+        click('지도')
+        t.wait_for_timeout(400)
+        snap("map-route-"+scheme)
+        t.locator('.panelActions').get_by_text(first).click()
+        assert t.locator('nav .on').inner_text()=='노선도'
+        assert second+'역 선택' in t.locator('.mapTop').inner_text()
+        t.locator('.mapTop .search').click()
+        pick('수원')
+        click('지도')
+        t.locator('.panelActions').get_by_text(second).click()
+        t.locator('.summary').wait_for()
+        assert t.locator('nav .on').inner_text()=='노선도'
+        assert t.locator('.od').inner_text().split()==(['천안','수원'] if first=='출발' else ['수원','천안'])
+        snap("map-route-"+scheme+'result')
+        t.locator('.resultTabs').get_by_text('닫기').click()
+        t.locator('canvas').wait_for()
     print(len(list(out.glob('*.png'))),'screens',errors)
     assert not errors
     b.close()

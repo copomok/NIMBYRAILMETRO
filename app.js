@@ -191,6 +191,18 @@ function setStop(t, n) {
   else if (t === "도착") to = n;
   else via = n;
   results = [];
+  if (page === 1) {
+    highlight = false;
+    chosen = null;
+    clearMapStation();
+    if (from && from === to) {
+      if (t === "출발") to = "";
+      else from = "";
+    }
+    if (from && to) return run({}, true);
+    render();
+    return;
+  }
   go(2);
 }
 function star(key, compact = false) {
@@ -1083,6 +1095,11 @@ function stationMenu(n) {
   return `<div class="panelActions" role="group" aria-label="${esc(n)} 역 메뉴">${item("출발", "M5 19 19 5M7 5h12v12", () => setStop("출발", n))}${item("경유", "M3 12h18M12 3v18", () => setStop("경유", n))}${item("도착", "M19 5 5 19M17 19H5V7", () => setStop("도착", n))}${item("상세", "M4 12h.5M12 12h.5M20 12h.5", () => openStation(n, $(".arrivals").dataset.line))}</div>`;
 }
 function mapPage() {
+  const hint = pending ? "경로 검색 중…" :
+    from && !to ? esc(from) + " 출발 · 도착역 선택" :
+    to && !from ? esc(to) + " 도착 · 출발역 선택" :
+    via && !from && !to ? esc(via) + " 경유 · 출발역 선택" :
+    "역명 검색 · 즐겨찾기";
   const list = data.lines
     .filter((l) => region === "전체" || l.region === region)
     .map((l) => l.name);
@@ -1094,7 +1111,7 @@ function mapPage() {
     (tracking
       ? btn("추적 해제", untrack, "stopTracking")
       : btn(icon(4) + "<span class=sr>더보기 메뉴</span>", () => go(4))) +
-    btn(icon(5) + "역명 검색 · 즐겨찾기", () => search(), "search wide") +
+    btn(icon(5) + hint, () => search(), "search wide") +
     "</div>" +
     "<div class=mapTools>" +
     select("지역", regions, region, (r) => {
@@ -1184,15 +1201,40 @@ function loadTracks() {
     });
 }
 const railLogos = new Map();
+// 원본 흰 바탕을 알파로 변환하고 가장자리의 흰색 혼합분도 제거한다.
+function logoLayer(img, dark) {
+  const layer = document.createElement("canvas");
+  layer.width = img.naturalWidth;
+  layer.height = img.naturalHeight;
+  const ctx = layer.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  const pixels = ctx.getImageData(0, 0, layer.width, layer.height);
+  const rgba = pixels.data;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = Math.min(1, (255 - Math.min(rgba[i], rgba[i+1], rgba[i+2])) / 180);
+    if (!a) {
+      rgba[i+3] = 0;
+      continue;
+    }
+    for (let j = i; j < i + 3; j++) {
+      const color = 255 - (255 - rgba[j]) / a;
+      rgba[j] = dark ? color * 0.58 + 107 : color;
+    }
+    rgba[i+3] *= a;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  return layer;
+}
 function setupMap() {
   for (const brand of ["KTX", "SRT"]) {
     if (railLogos.has(brand)) continue;
     const img = new Image();
     img.onload = () => {
+      railLogos.set(brand, { 라이트: logoLayer(img, false), 다크: logoLayer(img, true) });
       if (page === 1 && $("canvas")) draw();
     };
     img.src = brand.toLowerCase() + ".png";
-    railLogos.set(brand, img);
+    railLogos.set(brand, null);
   }
   const c = $("canvas"),
     ctx = c.getContext("2d"),
@@ -1280,6 +1322,7 @@ function setupMap() {
       (pts[n][1] - center[1]) * z + h / 2 + dy,
     ];
     const menu = $(".panelActions");
+    let menuBounds;
     if (menu && pts[selected]) {
       const [x, y] = xy(selected);
       const left = Math.max(
@@ -1291,6 +1334,12 @@ function setupMap() {
       menu.style.setProperty("--tip", x - left + "px");
       menu.classList.toggle("below", y < menu.offsetHeight + 20);
       menu.hidden = x < 0 || x > w || y < 0 || y > h;
+      if (!menu.hidden) {
+        const box = menu.getBoundingClientRect();
+        const canvas = c.getBoundingClientRect();
+        menuBounds = [box.left - canvas.left, box.top - canvas.top,
+          box.right - canvas.left, box.bottom - canvas.top];
+      }
     }
     const css = getComputedStyle(c),
       ink = css.color,
@@ -1605,6 +1654,8 @@ function setupMap() {
         if (
           a < 0 ||
           a + width > w ||
+          (menuBounds && a < menuBounds[2] && a + width > menuBounds[0] &&
+            b + 4 > menuBounds[1] && b - 14 < menuBounds[3]) ||
           b < 14 ||
           b > h - 4 ||
           labels.some(
@@ -1673,13 +1724,9 @@ function setupMap() {
       if (!brands) continue;
       let left = Math.round(x + width - brands.length * 29);
       for (const brand of brands) {
-        const img = railLogos.get(brand);
-        if (img.naturalWidth) {
-          const height = 24 * img.naturalHeight / img.naturalWidth;
-          ctx.fillStyle = "#fff";
-          ctx.beginPath();
-          ctx.roundRect(left, y - 11, 27, 12, 3);
-          ctx.fill();
+        const img = railLogos.get(brand)?.[document.documentElement.dataset.theme];
+        if (img) {
+          const height = 24 * img.height / img.width;
           ctx.drawImage(img, left + 1.5, y - 5 - height / 2, 24, height);
         }
         left += 29;
@@ -1876,7 +1923,7 @@ let requestId = 0,
   pending = false,
   message = "",
   lastQuery;
-function run(override) {
+function run(override, onMap = false) {
   results = [];
   chosen = null;
   message = "";
@@ -1908,7 +1955,8 @@ function run(override) {
     ...override,
   };
   pending = true;
-  go(2);
+  if (onMap) render();
+  else go(2);
   if (pending && worker?.busy) {
     worker.terminate();
     worker = null;
@@ -1927,6 +1975,11 @@ function run(override) {
       : !a.length
         ? "연결 가능한 열차가 없습니다. 경유역이나 시각을 변경하세요."
         : "";
+    if (onMap && page === 1) {
+      // 결과만 열고 하단 탭과 뒤로 갈 지도 위치를 유지한다.
+      page = 2;
+      scrollTo(0, 0);
+    }
     if (page === 2) render();
   }
   worker.onmessage = (e) => done(e.data);
@@ -2040,7 +2093,7 @@ function summary() {
     }) +
     btn("닫기", () => {
       results = [];
-      go(2);
+      go(tab);
     }) +
     "</div>" +
     "<section class=summary><div class=od>" +
