@@ -2263,3 +2263,32 @@ body[data-view="1"] .panel {
   max-height: 100%;
   overflow-wrap: anywhere;
 }
+
+.stationLocation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.89rem;
+  font-weight: 600;
+}
+.stationLocation svg {
+  flex: none;
+  margin: 0;
+  color: var(--blue);
+  width: 18px;
+}
+.stationLocation small,
+.addrSource {
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.stationLocation a {
+  margin-left: auto;
+  flex: none;
+  text-decoration: none;
+  font-size: 0.8rem;
+  padding: 12px 0;
+}
