@@ -106,8 +106,17 @@ with sync_playwright() as p:
     assert mode.inner_text()=='현위치'
     locations=t.locator('.arrivals em').all_text_contents()
     assert len(locations)==4 and all(x.endswith(('정차','출발','접근','운행 전')) for x in locations)
+    def single_line():
+        assert t.locator('.arrivals button').evaluate_all("""rows => rows.every(row => {
+            const status = row.querySelector('em')
+            return getComputedStyle(row).whiteSpace === 'nowrap' &&
+                getComputedStyle(status).display === 'inline' &&
+                row.scrollWidth <= row.clientWidth
+        })""")
+    single_line()
     snap('panel-position')
     mode.click()
+    single_line()
     assert mode.inner_text()=='시간표' and t.locator('.arrivals em').all_text_contents()==times
     assert t.locator('.panelActions button').all_text_contents()==['출발','경유','도착','상세']
     t.get_by_label('도착 정보 새로고침').click()
