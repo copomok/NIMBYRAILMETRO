@@ -34,6 +34,7 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
+  roundDiagram,
   parallelPath,
   diagramSegments,
   segmentKey,
@@ -654,7 +655,7 @@ async function start() {
       initialHub = names.reduce((a, b) =>
         stations[b].lines.length > stations[a].lines.length ? b : a,
       );
-      zoom = 25;
+      zoom = 39;
     }
     regions = ["전체", ...new Set(data.lines.map((l) => l.region))];
     keys = [...names, ...Object.keys(lines)].map((n, i) => ({
@@ -939,7 +940,7 @@ function locate(n) {
   selected = n;
   region = "전체";
   focus = "";
-  zoom = mapMode === "지리" ? 8 : 24;
+  zoom = mapMode === "지리" ? 8 : 37;
   go(1);
 }
 // 노선 표지에서만 접미사를 줄이고, 접근성 이름과 내부 키는 원문을 유지한다.
@@ -1118,8 +1119,8 @@ function mapPage() {
     "<small>" +
     (mapMode === "지리"
       ? "회색 선은 레일링크 전체 선로(기차 포함) · 색상 점은 전철 계통 확인 역"
-      : "일반 노선도 · 나란한 선은 공유 구간") +
-    " · 큰 원은 환승역 · 노선 선택 시 사각형은 급행 정차 · 삼각형 직전 정차역</small>" +
+      : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
+    " · 노선 선택 시 사각형은 급행 정차 · 삼각형 직전 정차역</small>" +
     (selected ? stationPanel(selected) : "")
   );
 }
@@ -1176,6 +1177,34 @@ function setupMap() {
       });
     }
   const exits = exitLanes(edges, data.paths);
+  // 노선 필터와 무관하게, 도식에 실제로 그려지는 노선만 환승 표지에 넣는다.
+  const services = new Map(),
+    axes = new Map(),
+    terminals = new Map();
+  for (const [key, { a, b, names }] of edges) {
+    const path = data.paths[key];
+    for (const [n, [x, y]] of [
+      [a, path[1]],
+      [b, path.at(-2)],
+    ]) {
+      if (!services.has(n)) services.set(n, new Set());
+      names.forEach((k) => services.get(n).add(k));
+      if (!axes.has(n) || axes.get(n).weight < names.length)
+        axes.set(n, {
+          weight: names.length,
+          vertical: Math.abs(x - pts[n][0]) < Math.abs(y - pts[n][1]),
+        });
+    }
+  }
+  for (const line of ls) {
+    const degree = new Map();
+    for (const { a, b, names } of edges.values())
+      if (names.includes(line.name))
+        for (const n of [a, b]) degree.set(n, (degree.get(n) || 0) + 1);
+    for (const [n, count] of degree)
+      if (count === 1 && (!focus || focus === line.name) && !terminals.has(n))
+        terminals.set(n, line);
+  }
   const active = Object.keys(pts).filter(
     (n) => !focus || stations[n].lines.includes(focus),
   );
@@ -1259,9 +1288,22 @@ function setupMap() {
       ctx.strokeStyle = css.getPropertyValue("--track").trim();
       ctx.stroke();
     }
-    const detail = zoom > 3 || focus;
-    const laneWidth = detail ? 3.15 : 1.25;
-    const pitch = laneWidth + (detail ? 1.15 : 0.5);
+    const detail = geo ? zoom > 3 || focus : z >= 4;
+    const close = !geo && z >= 11;
+    const muted = css.getPropertyValue("--muted").trim();
+    const badges = [];
+    const fontFor = (n) =>
+      geo
+        ? "600 12px system-ui,sans-serif"
+        : (services.get(n)?.size > 1 || n === selected || terminals.has(n)
+            ? "700 " + (close ? 14 : 12)
+            : "500 " + (close ? 13 : 11)) + "px system-ui,sans-serif";
+    const laneWidth = close
+      ? 4.2
+      : detail
+        ? 3
+        : Math.max(0.95, Math.min(1.8, z * 0.8));
+    const pitch = laneWidth + (detail ? 1.3 : 0.45);
     const radii = new Map(),
       avoid = new Set();
     const cellKey = (x, y) => Math.floor(x / 3) + Math.floor(y / 3) * 10000;
@@ -1324,22 +1366,28 @@ function setupMap() {
           : !focus || focus === name;
         const width = shared
           ? laneWidth
-          : detail
-            ? highlight && bright
-              ? 5.5
-              : 4
-            : 1.9;
+          : (close
+              ? 6
+              : detail
+                ? 3.8
+                : Math.max(1.65, Math.min(2.8, z * 1.2))) +
+            (bright && (highlight || focus) ? 1 : 0);
         const curve = parallelPath(
           path,
           (shift + i - (names.length - 1) / 2) * spacing,
         );
-        strokes.push({ name, curve, width, bright });
+        strokes.push({
+          name,
+          curve: roundDiagram(curve, Math.min(26, z * 1.4)),
+          width,
+          bright,
+        });
       });
     }
     for (const { name, curve, width, bright } of strokes.sort(
       (a, b) => Number(a.bright) - Number(b.bright),
     )) {
-      ctx.globalAlpha = bright ? 1 : 0.22;
+      ctx.globalAlpha = bright ? 1 : 0.15;
       ctx.strokeStyle = lines[name].color;
       ctx.lineWidth = width;
       trace(curve);
@@ -1373,14 +1421,34 @@ function setupMap() {
     ctx.font = "600 12px system-ui,sans-serif";
     for (const n of active) {
       const [x, y] = xy(n);
-      for (const dx of [-4, -2, 0, 2, 4])
-        for (const dy of [-4, -2, 0, 2, 4]) avoid.add(cellKey(x + dx, y + dy));
+      if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue;
+      const half =
+        detail && services.get(n)?.size > 1
+          ? (services.get(n).size - 1) * (close ? 3 : 2)
+          : 0;
+      const horizontal = axes.get(n)?.vertical;
+      const rx = 4 + (horizontal ? half : 0),
+        ry = 4 + (horizontal ? 0 : half);
+      for (let i = -rx; i <= rx; i += 2)
+        for (let j = -ry; j <= ry; j += 2) avoid.add(cellKey(x + i, y + j));
     }
     const important = new Set(
       highlight && chosen
         ? chosen.flatMap((l) => [l.stops[0].n, l.stops.at(-1).n])
         : [],
     );
+    if (!geo && !detail && !focus && !highlight) {
+      // 전체 보기에서도 지역별로 가장 많은 노선이 만나는 역을 먼저 배치한다.
+      const hubs = new Map();
+      for (const l of ls)
+        for (const route of l.routes)
+          for (const n of route.stations) {
+            const old = hubs.get(l.region);
+            if (!old || services.get(n)?.size > services.get(old)?.size)
+              hubs.set(l.region, n);
+          }
+      for (const n of hubs.values()) important.add(n);
+    }
     labels = [];
     const occupied = new Set();
     for (const n of [
@@ -1396,7 +1464,7 @@ function setupMap() {
       const cell = Math.floor(x / 11) + "," + Math.floor(y / 11);
       if (occupied.has(cell)) continue;
       occupied.add(cell);
-      hit.push([n, x, y]);
+
       const r = Math.max(
         radii.get(n) || 0,
         n === selected
@@ -1407,43 +1475,104 @@ function setupMap() {
               ? 4.7
               : 2.5,
       );
-      ctx.fillStyle =
-        geo && matchedStop(n)
-          ? lines[focus || matchedStop(n).lines[0]].color
-          : paper;
-      ctx.strokeStyle =
-        r < 3 ? lines[focus || stations[n].lines[0]].color : ink;
-      ctx.lineWidth = geo || !detail ? 1 : 1.65;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, 7);
-      ctx.fill();
-      ctx.stroke();
-      if (r > 3 && geo) {
+      const routes = [...(services.get(n) || [])];
+      const transfer = routes.length > 1;
+      const horizontal = axes.get(n)?.vertical;
+      const step = close ? 6 : 4;
+      const half = transfer && detail ? ((routes.length - 1) * step) / 2 : 0;
+      const size = close ? 5.8 : 4;
+      hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half]);
+      if (!geo && transfer && detail) {
+        ctx.save();
+        ctx.translate(x, y);
+        if (!horizontal) ctx.rotate(Math.PI / 2);
         ctx.beginPath();
-        ctx.arc(x, y, 2, 0, 7);
+        ctx.roundRect(-half - size, -size, 2 * (half + size), 2 * size, size);
+        ctx.fillStyle = "#fff";
+        ctx.fill();
+        ctx.lineWidth = close ? 1.9 : 1.35;
+        ctx.strokeStyle = "#242836";
         ctx.stroke();
+        routes.forEach((k, i) => {
+          ctx.fillStyle = lines[k].color;
+          ctx.beginPath();
+          ctx.arc(i * step - half, 0, close ? 2.25 : 1.55, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      } else if (
+        geo ||
+        detail ||
+        transfer ||
+        n === selected ||
+        important.has(n)
+      ) {
+        const radius = geo
+          ? r
+          : n === selected
+            ? 6
+            : detail
+              ? close
+                ? 2.6
+                : 1.7
+              : Math.min(2.4, z + 0.5);
+        ctx.fillStyle = geo
+          ? matchedStop(n)
+            ? lines[focus || matchedStop(n).lines[0]].color
+            : paper
+          : "#fff";
+        ctx.strokeStyle = geo
+          ? r < 3
+            ? lines[focus || stations[n].lines[0]].color
+            : ink
+          : transfer
+            ? "#242836"
+            : lines[routes[0] || stations[n].lines[0]].color;
+        ctx.lineWidth = geo || !detail ? 1 : 1.65;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, 7);
+        ctx.fill();
+        ctx.stroke();
+        if (r > 3 && geo) {
+          ctx.beginPath();
+          ctx.arc(x, y, 2, 0, 7);
+          ctx.stroke();
+        }
       }
-      if (r >= 2 && express.has(n) && focus) ctx.strokeRect(x - 4, y - 4, 8, 8);
+      if (express.has(n) && focus && r >= 2) {
+        const extent = Math.max(4, half + size + 1);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(x - extent, y - extent, 2 * extent, 2 * extent);
+      }
+      ctx.font = fontFor(n);
       if (
         active.length > 140 &&
-        zoom < 3 &&
+        (geo ? zoom < 3 : !detail) &&
         stations[n].lines.length < 3 &&
         n !== selected &&
         !important.has(n)
       )
         continue;
       const width = Math.ceil(ctx.measureText(n).width) + 4;
-      const gap = r + 5;
+      const gap = !geo && detail ? (transfer ? size + 5 : 9) : r + 5;
+      const gx = gap + (horizontal ? half : 0),
+        gy = gap + (horizontal ? 0 : half);
+      const side = [
+        [x + gx, y + 4],
+        [x - width - gx, y + 4],
+      ];
+      const stack = [
+        [x - width / 2, y + gy + 13],
+        [x - width / 2, y - gy - 2],
+      ];
       const options = [
-        [x + gap, y + 4],
-        [x - width - gap, y + 4],
-        [x - width / 2, y - gap - 1],
-        [x - width / 2, y + gap + 12],
-        ...[0, 5, 10].flatMap((d) => [
-          [x + gap + d, y - 4 - d],
-          [x - width - gap - d, y - 4 - d],
-          [x + gap + d, y + 13 + d],
-          [x - width - gap - d, y + 13 + d],
+        ...(horizontal ? [...side, ...stack] : [...stack, ...side]),
+        ...[0, 6].flatMap((d) => [
+          [x + gx + d, y - 6 - d],
+          [x - width - gx - d, y - 6 - d],
+          [x + gx + d, y + 15 + d],
+          [x - width - gx - d, y + 15 + d],
         ]),
       ];
       const free = ([a, b]) => {
@@ -1458,8 +1587,8 @@ function setupMap() {
         )
           return false;
         if (geo) return true;
-        for (let i = a - 2; i < a + width + 5; i += 3)
-          for (let j = b - 14; j <= b + 6; j += 3)
+        for (let i = a - 1; i < a + width + 2; i += 3)
+          for (let j = b - 13; j <= b + 5; j += 3)
             if (avoid.has(cellKey(i, j))) return false;
         return true;
       };
@@ -1473,7 +1602,8 @@ function setupMap() {
       ) {
         for (
           let d = 16;
-          d <= (stations[n].lines.length >= 5 ? (detail ? 72 : 58) : 38);
+          d <=
+          (n === selected || important.has(n) || routes.length >= 5 ? 85 : 32);
           d += 5
         )
           for (let j = 0; j < 16; j++) {
@@ -1503,12 +1633,93 @@ function setupMap() {
       }
     }
     for (const [x, y, , n] of labels) {
+      ctx.font = fontFor(n);
       ctx.strokeStyle = paper;
       ctx.lineWidth = geo ? 4 : 1.5;
       ctx.strokeText(n, x + 2, y);
-      ctx.fillStyle = ink;
+      ctx.fillStyle =
+        geo || services.get(n)?.size > 1 || terminals.has(n) || n === selected
+          ? ink
+          : muted;
       ctx.fillText(n, x + 2, y);
     }
+    // 역명과 선로를 먼저 배치한다. 종점 표지는 채우고 구간 안내는 외곽선만 쓴다.
+    if (!geo && detail) {
+      const marked = new Set();
+      ctx.font = "700 11px system-ui,sans-serif";
+      function badge(line, n, positions) {
+        const text = line.name,
+          bw = Math.ceil(ctx.measureText(text).width) + 14;
+        for (const [bx, by] of positions(bw)) {
+          if (bx < 2 || bx + bw > w - 2 || by < 2 || by + 20 > h) continue;
+          if (
+            [...labels, ...badges].some(
+              ([l, t, v]) =>
+                t + 7 > by &&
+                t - 17 < by + 20 &&
+                l + v + 3 > bx &&
+                l < bx + bw + 3,
+            )
+          )
+            continue;
+          let blocked = false;
+          for (let u = bx - 4; u <= bx + bw + 4; u += 2)
+            for (let v = by - 4; v <= by + 22; v += 2)
+              if (avoid.has(cellKey(u, v))) blocked = true;
+          if (blocked) continue;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, 18, 9);
+          ctx.fillStyle = n ? line.color : paper;
+          ctx.fill();
+          if (!n) {
+            ctx.strokeStyle = line.color;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
+          ctx.fillStyle = n ? contrast(line.color) : ink;
+          ctx.fillText(text, bx + 7, by + 13);
+          badges.push([bx, by + 14, bw, n]);
+          marked.add(text);
+          return;
+        }
+      }
+      for (const [x, y, width, n] of labels) {
+        const line = terminals.get(n);
+        if (line)
+          badge(line, n, (bw) => [
+            [x + (width - bw) / 2, y - 37],
+            [x + (width - bw) / 2, y + 9],
+            [x + width + 5, y - 14],
+            [x - bw - 5, y - 14],
+          ]);
+      }
+      if (close)
+        for (const { name, curve, bright } of strokes) {
+          if (
+            !bright ||
+            marked.has(name) ||
+            badges.length >= Math.max(3, Math.floor((w * h) / 60000))
+          )
+            continue;
+          for (let i = 1; i < curve.length && !marked.has(name); i++) {
+            const [a, b] = curve[i - 1],
+              [u, v] = curve[i],
+              x = (a + u) / 2,
+              y = (b + v) / 2;
+            if (a === u && Math.abs(b - v) > 80)
+              badge(lines[name], null, (bw) => [
+                [x + 10, y - 9],
+                [x - 10 - bw, y - 9],
+              ]);
+            if (b === v && Math.abs(a - u) > 100)
+              badge(lines[name], null, (bw) => [
+                [x - bw / 2, y - 28],
+                [x - bw / 2, y + 10],
+              ]);
+          }
+        }
+    }
+    labels.push(...badges.filter((badge) => badge[3]));
     if (!showLive) return;
     background = ctx.getImageData(0, 0, c.width, c.height);
     paintLive = () => {
@@ -1569,7 +1780,11 @@ function setupMap() {
     const dist = Math.hypot(dx - drag[2], dy - drag[3]);
     drag = null;
     if (dist > 5) return;
-    const near = ([, x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY),
+    const near = ([, x, y, rx, ry]) =>
+        Math.hypot(
+          Math.max(0, Math.abs(x - e.offsetX) - rx),
+          Math.max(0, Math.abs(y - e.offsetY) - ry),
+        ),
       n = hit.sort((a, b) => near(a) - near(b))[0];
     const label = labels.find(
       ([x, y, width]) =>
