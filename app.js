@@ -1131,8 +1131,13 @@ function mapPage() {
     (selected ? stationPanel(selected) : "")
   );
 }
-function scale(k) {
-  zoom = Math.min(100, Math.max(1, zoom * k));
+// 캔버스 중심 기준 좌표로 확대 전 기준점을 새 손가락 중심에 맞춘다.
+function scale(k, anchor = { x: 0, y: 0 }, target = anchor) {
+  const base = anchor.view ?? { zoom, dx, dy };
+  zoom = Math.min(100, Math.max(1, base.zoom * k));
+  const ratio = zoom / base.zoom;
+  dx = target.x + (base.dx - anchor.x) * ratio;
+  dy = target.y + (base.dy - anchor.y) * ratio;
   draw();
 }
 function matchedStop(n) {
@@ -1740,21 +1745,27 @@ function setupMap() {
   };
   let drag, pinch;
   const contacts = new Map();
-  function span() {
-    const [[a, b], [x, y]] = contacts.values();
-    return Math.max(1, Math.hypot(a - x, b - y));
+  function anchor(x, y) {
+    return { x: x - c.clientWidth / 2, y: y - c.clientHeight / 2 };
   }
-  c.ondblclick = (e) => {
-    dx = 2 * dx + c.clientWidth / 2 - e.offsetX;
-    dy = 2 * dy + c.clientHeight / 2 - e.offsetY;
-    scale(2);
-  };
+  function fingers() {
+    const [[a, b], [x, y]] = contacts.values();
+    return {
+      ...anchor((a + x) / 2, (b + y) / 2),
+      span: Math.max(1, Math.hypot(a - x, b - y)),
+    };
+  }
+  function startPinch() {
+    // 처음 두 손가락을 댄 시점을 기준으로 계산해 최대 배율에서도 흔들림을 막는다.
+    pinch = { ...fingers(), view: { zoom, dx, dy } };
+    drag = null;
+  }
+  c.ondblclick = (e) => scale(2, anchor(e.offsetX, e.offsetY));
   c.onpointerdown = (e) => {
     c.setPointerCapture(e.pointerId);
     contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (contacts.size > 1) {
-      pinch = span();
-      drag = null;
+      startPinch();
       return;
     }
     drag = [e.offsetX, e.offsetY, dx, dy];
@@ -1763,9 +1774,8 @@ function setupMap() {
     if (!contacts.has(e.pointerId)) return;
     contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (contacts.size === 2) {
-      const next = span();
-      scale(next / pinch);
-      pinch = next;
+      const next = fingers();
+      scale(next.span / pinch.span, pinch, next);
       return;
     }
     if (!drag) return;
@@ -1775,6 +1785,7 @@ function setupMap() {
   };
   c.onpointerup = (e) => {
     contacts.delete(e.pointerId);
+    if (contacts.size === 2) startPinch();
     if (!drag) return;
     const dist = Math.hypot(dx - drag[2], dy - drag[3]);
     drag = null;
@@ -1808,7 +1819,7 @@ function setupMap() {
   };
   c.onwheel = (e) => {
     e.preventDefault();
-    scale(e.deltaY < 0 ? 1.2 : 0.83);
+    scale(e.deltaY < 0 ? 1.2 : 1 / 1.2, anchor(e.offsetX, e.offsetY));
   };
   c.onkeydown = (e) => {
     if (e.key === "+" || e.key === "-") scale(e.key === "+" ? 1.4 : 0.7);

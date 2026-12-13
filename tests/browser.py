@@ -26,6 +26,42 @@ with sync_playwright() as p:
         t.locator('#list button').first.click()
     def select(label,v):
         t.get_by_label(label,exact=True).select_option(label=v)
+    def check_zoom_anchor():
+        canvas=t.locator('canvas')
+        r=canvas.bounding_box()
+        x,y=r['width']/2,r['height']/2
+        # 현재 역을 화면 중심에서 옮긴 다음, 역을 중심으로 확대한다.
+        t.mouse.move(r['x']+20,r['y']+90)
+        t.mouse.down()
+        t.mouse.move(r['x']+70,r['y']+50)
+        t.mouse.up()
+        x+=50
+        y-=40
+        def check(px,py):
+            t.wait_for_timeout(100)
+            tip=t.locator('.panelActions').evaluate("""e=>[parseFloat(e.style.left)+parseFloat(e.style.getPropertyValue('--tip')),parseFloat(e.style.top)]""")
+            assert abs(tip[0]-px)<1 and abs(tip[1]-py)<1,(tip,px,py)
+        check(x,y)
+        session=t.context.new_cdp_session(t)
+        def touch(kind,span=0,move=0):
+            points=[dict(id=i,x=r['x']+x+move+d,y=r['y']+y) for i,d in enumerate([-span,span])] if span else []
+            session.send('Input.dispatchTouchEvent',dict(type=kind,touchPoints=points))
+        before=canvas.screenshot()
+        touch('touchStart',24)
+        touch('touchMove',42)
+        check(x,y)
+        assert canvas.screenshot()!=before
+        touch('touchMove',48,-12)
+        check(x-12,y)
+        touch('touchEnd')
+        session.detach()
+        canvas.dispatch_event('wheel',dict(clientX=r['x']+x-12,clientY=r['y']+y,deltaY=-120))
+        check(x-12,y)
+        canvas.dispatch_event('dblclick',dict(clientX=r['x']+x-12,clientY=r['y']+y))
+        check(x-12,y)
+        # 화면 중심을 기준으로 축소하면 이동한 역의 중심 대비 거리도 함께 줄어든다.
+        canvas.dispatch_event('wheel',dict(clientX=r['x']+r['width']/2,clientY=r['y']+r['height']/2,deltaY=120))
+        check(r['width']/2+38/1.2,r['height']/2-40/1.2)
     for w in (320,360,384,768,1280,int(os.environ.get("WIDTH","412"))):
         t.set_viewport_size({'width':w,'height':880})
         snap('home'+str(w))
@@ -114,6 +150,7 @@ with sync_playwright() as p:
         assert colors(button)==original,selector
     t.mouse.move(1,1)
     snap('panel')
+    check_zoom_anchor()
     menu=t.locator('.panelActions').bounding_box()
     assert menu['width']<=176 and menu['height']<=48
     mode=t.locator('.panelMode')
@@ -266,6 +303,7 @@ with sync_playwright() as p:
         if n=='김포공항':
             assert choices.locator('[aria-pressed=true]').inner_text()=='신강서'
         snap('map-'+n)
+        if n=='김포공항': check_zoom_anchor()
         if n=='천안':
             pair=t.locator('.neighbors').last
             assert pair.text_content()=='쌍용 / 남천안 ›'
