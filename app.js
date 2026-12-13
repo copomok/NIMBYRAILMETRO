@@ -794,40 +794,65 @@ function arrivals(n) {
       .join("") || "시간표 미제공"
   );
 }
-function stationLocation(s) {
+function stationLocation(n, s) {
   const point = s.game?.xy ?? s.xy;
   if (!point) return "<small>위치 정보 미제공</small>";
   const [lon, lat] = point;
-  const url = `https://www.openstreetmap.org/?mlat=${lat}&amp;mlon=${lon}#map=17/${lat}/${lon}`;
-  return `<div class="stationLocation">${glyph("pin")}<div><small>가상 역 위치 · 행정동 주소</small><div>${esc(s.address || "주소 정보 미제공")}</div></div><a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="실제 지도에서 역 위치 보기 (새 창)">실제 지도 ↗</a></div>`;
+  const url = `https://map.kakao.com/link/map/${encodeURIComponent(n + "역")},${lat},${lon}`;
+  return `<div class="stationLocation">${glyph("pin")}<div>${esc(s.address || "주소 정보 미제공")}</div><a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="카카오맵에서 역 위치 보기 (새 창)">카카오맵 ↗</a></div>`;
 }
-// RailLink의 #station-info는 선택 상태가 없으면 기본 출발역을 표시한다.
-// 같은 출처의 역 목록에서 정확히 일치하는 역만 선택하고 다른 페이지는 건드리지 않는다.
+// 새 창을 열면 모바일에서 메트로 탭의 타이머가 중단될 수 있다.
+// 같은 출처의 RailLink 상세 화면에서 역을 지정하고 실제 제목까지 확인한다.
 function openRailLink(name) {
-  const url = new URL("/Railrink/#stations", location.href);
-  const rail = window.open(url.href, "_blank");
-  if (!rail) {
-    location.assign(url.href);
-    return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "railDetail";
+  dialog.setAttribute("aria-label", name + " 레일링크 역 정보");
+  dialog.innerHTML = `<div><strong>레일링크 · ${esc(name)}</strong><button type="button">닫기</button></div>
+    <p role="status">역 정보를 불러오는 중…</p>
+    <iframe title="레일링크 역 상세" hidden></iframe>`;
+  const frame = dialog.querySelector("iframe");
+  const status = dialog.querySelector("p");
+  let observer, timer;
+  function stop() {
+    clearTimeout(timer);
+    observer?.disconnect();
+    frame.onload = null;
   }
-  rail.opener = null;
-  const deadline = Date.now() + 30000;
-  const timer = setInterval(() => {
-    if (rail.closed || Date.now() > deadline) return clearInterval(timer);
-    try {
-      if (rail.location.href === "about:blank") return;
-      if (rail.location.href !== url.href) return clearInterval(timer);
-      const list = rail.document.getElementById("station-directory");
-      if (!list?.childElementCount) return;
-      clearInterval(timer);
-      const match = [...list.querySelectorAll("[data-directory-station]")].find(
-        (el) => el.dataset.directoryStation === name,
-      );
-      match?.click();
-    } catch {
-      clearInterval(timer);
+  function fail() {
+    stop();
+    status.textContent = "역 정보를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.";
+  }
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    stop();
+    dialog.remove();
+  };
+  frame.onload = () => {
+    const doc = frame.contentDocument;
+    if (!doc) return fail();
+    let submitted = false;
+    function check() {
+      if (doc.querySelector(".station-profile-title h2")?.textContent.trim() === name) {
+        stop();
+        status.remove();
+        frame.hidden = false;
+        return;
+      }
+      const form = doc.querySelector("form.station-inline-search");
+      if (!submitted && form?.onsubmit && form.elements.station) {
+        submitted = true;
+        form.elements.station.value = name;
+        form.requestSubmit();
+      }
     }
-  }, 150);
+    observer = new MutationObserver(check);
+    observer.observe(doc, { childList: true, subtree: true });
+    check();
+  };
+  timer = setTimeout(fail, 30000);
+  frame.src = "/Railrink/#station-info";
+  document.body.append(dialog);
+  dialog.showModal();
 }
 function detail() {
   const n = station,
@@ -839,7 +864,7 @@ function detail() {
       "<div class=saveStation>" + star("역|" + n) + "</div>" + tags(n),
     ) +
     box(
-      stationLocation(s) +
+      stationLocation(n, s) +
         row(
           ["출발", "경유", "도착"]
             .map((x) => btn(x, () => setStop(x, n), "grow chip"))
@@ -848,7 +873,7 @@ function detail() {
     ) +
     btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on stationSchedule") +
     (s.railStop
-      ? btn(icon(3) + " 레일링크 기차역 정보 ↗", () => openRailLink(n), "railLink")
+      ? btn(icon(3) + " 레일링크 기차역 정보 ›", () => openRailLink(n), "railLink")
       : "");
   const info = `<details id=info><summary><span>역 정보</span> <small>승강장 · 출입구 · 편의시설</small></summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
     "주변 역",
