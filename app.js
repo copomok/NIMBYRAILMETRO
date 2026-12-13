@@ -1183,7 +1183,17 @@ function loadTracks() {
       loadingTracks = null;
     });
 }
+const railLogos = new Map();
 function setupMap() {
+  for (const brand of ["KTX", "SRT"]) {
+    if (railLogos.has(brand)) continue;
+    const img = new Image();
+    img.onload = () => {
+      if (page === 1 && $("canvas")) draw();
+    };
+    img.src = brand.toLowerCase() + ".png";
+    railLogos.set(brand, img);
+  }
   const c = $("canvas"),
     ctx = c.getContext("2d"),
     geo = mapMode === "지리";
@@ -1569,7 +1579,8 @@ function setupMap() {
         !important.has(n)
       )
         continue;
-      const width = Math.ceil(ctx.measureText(n).width) + 4;
+      const width = Math.ceil(ctx.measureText(n).width) + 4 +
+        (stations[n].highSpeed?.length ?? 0) * 29;
       const gap = !geo && detail ? (transfer ? size + 5 : 9) : r + 5;
       const gx = gap + (horizontal ? half : 0),
         gy = gap + (horizontal ? 0 : half);
@@ -1611,7 +1622,7 @@ function setupMap() {
       // 환승역은 밀집 지역에서도 빈 공간을 우선 배정하고 안내선으로 역을 가리킨다.
       if (
         !geo &&
-        ((detail && stations[n].lines.length > 1) ||
+        ((detail && (stations[n].lines.length > 1 || stations[n].highSpeed)) ||
           stations[n].lines.length >= 5 ||
           n === selected ||
           important.has(n))
@@ -1648,7 +1659,7 @@ function setupMap() {
         }
       }
     }
-    for (const [x, y, , n] of labels) {
+    for (const [x, y, width, n] of labels) {
       ctx.font = fontFor(n);
       ctx.strokeStyle = paper;
       ctx.lineWidth = geo ? 4 : 1.5;
@@ -1658,6 +1669,21 @@ function setupMap() {
           ? ink
           : muted;
       ctx.fillText(n, x + 2, y);
+      const brands = stations[n].highSpeed;
+      if (!brands) continue;
+      let left = Math.round(x + width - brands.length * 29);
+      for (const brand of brands) {
+        const img = railLogos.get(brand);
+        if (img.naturalWidth) {
+          const height = 24 * img.naturalHeight / img.naturalWidth;
+          ctx.fillStyle = "#fff";
+          ctx.beginPath();
+          ctx.roundRect(left, y - 11, 27, 12, 3);
+          ctx.fill();
+          ctx.drawImage(img, left + 1.5, y - 5 - height / 2, 24, height);
+        }
+        left += 29;
+      }
     }
     // 역명과 선로를 먼저 배치한다. 종점 표지는 채우고 구간 안내는 외곽선만 쓴다.
     if (!geo && detail) {

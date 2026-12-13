@@ -53,3 +53,7 @@ python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 ### 역 상세 주소 갱신
 
 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 [vuski/admdongkor 2026-10-01](https://github.com/vuski/admdongkor/tree/master/ver20261001) 자료([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))를 사용한다. 네트워크 빌드 후 해당 버전의 GeoJSON으로 `node address-index.mjs HangJeongDong_ver20261001.geojson`을 실행하고 앱을 다시 빌드한다. `districts.json`에는 가상 역 좌표가 속한 행정구역명만 저장한다. 실제 철도역의 도로명 주소와 다를 수 있다.
+
+### 고속철도 정차역 표기
+
+원본 ALL_TRAINS와 공용 gc, isPassStop으로 정차 여부를 계산한다. 지도용 로고는 [코레일톡 아이콘의 KTX 표장](https://github.com/prgrms-web-devcourse-final-project/WEB5_6_MOCI_FE/blob/HEAD/src/assets/logos/KTX_logo.svg)과 [SRT 예매 페이지의 상단 표장](https://github.com/seroak/srt-macro/blob/HEAD/docs/screenshots/srt-login-page.png) 영역을 사용한다. 각 상표는 해당 운영사에 귀속된다.

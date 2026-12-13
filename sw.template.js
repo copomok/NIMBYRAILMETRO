@@ -1,10 +1,12 @@
 // 기존 앱이 Cache Storage의 다른 캐시를 지우므로 독립 DB에 원자적으로 보관.
-const version = "2026121311";
+const version = "2026121312";
 const assets = [
   "./",
   "index.html",
   "192.png",
   "512.png",
+  "ktx.png",
+  "srt.png",
   "manifest.json",
   "app.js?v=" + version,
   "style.css?v=" + version,

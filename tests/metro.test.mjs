@@ -617,3 +617,11 @@ test("역 위치와 행정동 주소가 연결되고 동명역은 전철 좌표�
   assert.match(data.stations.덕천.address, /부산광역시 북구/);
   assert.match(data.stations.일곡.address, /북구 일곡동/);
 });
+
+test("고속철도 정차 표시는 계열별로 중복 없이 집계하고 통과역은 제외한다", () => {
+  const brands = (name) => data.stations[name].highSpeed;
+  assert.deepEqual(brands("서울"), ["KTX"]);
+  assert.deepEqual(brands("잠실"), ["SRT"]);
+  assert.deepEqual(brands("천안"), ["KTX", "SRT"]);
+  assert.equal(brands("장성"), undefined);
+});

@@ -91,6 +91,20 @@ matchMetroStops(
   JSON.parse(read("data/nimbi_ingame_line_routes.json")),
   context.NIMBI_LATEST_MAP,
 );
+// 간선 서비스의 등급 묶음과 통과역 판정은 원본과 공유한다.
+vm.runInContext(read("js/shared/nimbi_rail_domain.js"), context);
+for (const train of vm.runInContext("ALL_TRAINS", context)) {
+  const brand = context.gc(train.grade);
+  if (brand !== "KTX" && brand !== "SRT") continue;
+  for (const stop of train.stops) {
+    const station = stations[stop.s];
+    if (!station || !(stop.arr || stop.dep) || context.isPassStop(train, stop.s))
+      continue;
+    const brands = (station.highSpeed ??= []);
+    if (!brands.includes(brand)) brands.push(brand);
+    brands.sort();
+  }
+}
 // 좌표가 바뀌면 기존 주소를 재사용하지 않는다.
 const districts = JSON.parse(fs.readFileSync("districts.json", "utf8"));
 for (const s of Object.values(stations))
@@ -162,6 +176,8 @@ for (const file of [
   "route.mjs",
   "geometry.mjs",
   "style.css",
+  "ktx.png",
+  "srt.png",
   "manifest.json",
   "192.png",
   "512.png",
