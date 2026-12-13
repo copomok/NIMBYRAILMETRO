@@ -952,7 +952,7 @@ function locate(n) {
 // 노선 표지에서만 접미사를 줄이고, 접근성 이름과 내부 키는 원문을 유지한다.
 function lineSign(k, active) {
   const color = lines[k].color;
-  const label = /^\d+호선$/.test(k) ? k.slice(0, -2) : k.replace(/선$/, "");
+  const label = k.match(/^(?:광주)?(\d+)호선$/)?.[1] ?? k.replace(/선$/, "");
   return `<button data-act="${bind(() => {
     bandLine = k;
     if (focus) focus = k;
