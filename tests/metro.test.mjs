@@ -546,3 +546,44 @@ test("직선 분기 단일 노선 쪽은 45도로 역 중심에 연결된다", (
     );
   }
 });
+
+import { lineStats, lineMarkers } from "../core.mjs";
+test("개봉서정선은 원본의 첫차·막차와 주 방향 배차 간격을 사용한다", () => {
+  assert.deepEqual(lineStats(raw.schedule.개봉서정선), {
+    first: "4:39",
+    last: "23:29",
+    peak: 8,
+    off: 8,
+  });
+});
+test("운행 중인 열차가 분기·순환 구간에서도 하나의 레인에만 표시된다", () => {
+  for (const line of data.lines) {
+    const group = db.byLine.get(line.name) || [];
+    for (const time of [0, 240, 567, 810, 1150, 1230]) {
+      const markers = lineMarkers(line, group, time);
+      const expected = group.filter((t) => position(t, time));
+      assert.equal(
+        new Set(markers.flat().map((m) => m.trip)).size,
+        expected.length,
+        line.name,
+      );
+      assert.equal(markers.flat().length, expected.length);
+      markers.forEach((items, k) =>
+        items.forEach((m) =>
+          assert.ok(m.row >= 0 && m.row < line.routes[k].stations.length),
+        ),
+      );
+    }
+  }
+});
+test("중간 정차역을 통과하는 열차와 반대편 열차는 각 선로의 시간 비율로 표시된다", () => {
+  const line = { routes: [{ stations: ["A", "B", "C"] }] };
+  const trips = ["A", "C"].map((n, i) => ({
+    s: [
+      { n, a: 0, d: 2 },
+      { n: i ? "A" : "C", a: 10, d: 11 },
+    ],
+  }));
+  const [a, b] = lineMarkers(line, trips, 4)[0];
+  assert.deepEqual([a.down, a.row, b.down, b.row], [true, 0.5, false, 1.5]);
+});

@@ -44,6 +44,8 @@ import {
 } from "./geometry.mjs";
 import {
   service,
+  lineStats,
+  lineMarkers,
   clock,
   initials,
   index,
@@ -245,6 +247,7 @@ function matches() {
   );
 }
 function viewLine(n) {
+  liveList = false;
   line = n;
   go(3);
 }
@@ -372,6 +375,8 @@ function history() {
     .join("");
 }
 const art = {
+  reload: "M20 8a9 9 0 1 0 .5 7M20 3v5h-5",
+  moon: "M10 3a9 9 0 1 0 11 12A9 9 0 0 1 10 3Z",
   time: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14",
   check: "M4 12L10 18L20 6",
   pin: "M19 10C19 15 12 22 12 22S5 15 5 10A7 7 0 1 1 19 10ZM15 10A3 3 0 1 1 9 10A3 3 0 1 1 15 10",
@@ -2174,102 +2179,164 @@ function openTrain(t, i = 0) {
   train = t;
   go("열차");
 }
-function direction(t, i) {
-  const l = lines[t.line],
-    a = t.s[i].n,
-    b = t.s[i + 1].n;
-  for (const r of l.routes) {
-    const seq = r.stations;
-    if (seq.includes(a) && seq.includes(b)) {
-      if (seq[0] === seq.at(-1)) {
-        const k = seq.findIndex((n, j) => n === a && seq[j + 1] === b);
-        return k >= 0 ? 1 : -1;
-      }
-      return seq.indexOf(a) < seq.indexOf(b) ? 1 : -1;
+let liveList = false,
+  liveOn = true;
+function liveToolbar() {
+  const tool = (name, svg, action) =>
+    btn(svg + '<span class="sr">' + name + "</span>", action);
+  return (
+    '<div class="liveToolbar"><span>' +
+    icon(3) +
+    "</span>" +
+    tool("검색", icon(5), () => search()) +
+    tool("운행 현황 새로고침", glyph("reload"), render) +
+    tool("운행 공지", glyph("bell"), () => go("공지")) +
+    tool("테마 전환", glyph("moon"), () => {
+      prefs.theme =
+        document.documentElement.dataset.theme === "다크" ? "라이트" : "다크";
+      save();
+      theme();
+      render();
+    }) +
+    "</div>"
+  );
+}
+function liveTimeline(l, route, markers) {
+  const stops = route.stations;
+  const large = prefs.size === "크게";
+  const step = large ? 38 : 30;
+  const centers = [22];
+  // 긴 역명과 큰 글씨 설정에서도 역명 행과 열차 표지가 겹치지 않게 한다.
+  const chars = Math.max(
+    3,
+    Math.floor((Math.min(innerWidth - 24, 430) * 0.19) / (large ? 14 : 12)),
+  );
+  const heights = stops.map((n, i) =>
+    Math.max(
+      step,
+      Math.ceil(n.length / chars) * (large ? 16 : 13) +
+        (i === 0 || i === stops.length - 1 ? 10 : 0) +
+        3,
+    ),
+  );
+  for (let i = 1; i < stops.length; i++)
+    centers.push(centers[i - 1] + (heights[i - 1] + heights[i]) / 2);
+  const y = (i) => {
+    const k = Math.floor(i);
+    return centers[k] + ((centers[k + 1] ?? centers[k]) - centers[k]) * (i - k);
+  };
+  const end = y(stops.length - 1);
+  const rails = liveOn ? [200, 216] : [84];
+  let height = end + 36;
+  let svg = rails
+    .map(
+      (x) => `<path d="M${x} 22V${end}" stroke="var(--mc)" stroke-width="3"/>`,
+    )
+    .join("");
+  const names = stops
+    .map((n, i) => {
+      const tip = i === 0 ? "기점" : i === stops.length - 1 ? "종점" : "";
+      const top = y(i);
+      for (const x of rails)
+        svg += `<circle cx="${x}" cy="${top}" r="${tip ? 3.4 : 2.6}" stroke="var(--mc)" fill="${tip ? "white" : "var(--paper)"}" stroke-width="2"/>`;
+      const links = liveOn
+        ? ""
+        : stations[n].lines
+            .filter((k) => k !== l.name)
+            .map((k) => btn(tag(k), () => viewLine(k)))
+            .join("");
+      return (
+        `<button class="liveStop ${tip ? "tip" : ""}" style="top:${top}px" data-act="${bind(() => openStation(n, l.name))}">${esc(n)}${tip ? "<b>" + tip + "</b>" : ""}</button>` +
+        (links
+          ? `<div class="liveLinks" style="top:${top}px">${links}</div>`
+          : "")
+      );
+    })
+    .join("");
+  let chips = "";
+  for (const down of [true, false]) {
+    const x = down ? rails[0] : rails[1],
+      dir = down ? -1 : 1;
+    const color = down ? l.color : "#e8863d";
+    let prev = -100;
+    for (const { trip, pos, row } of markers
+      .filter((m) => m.down === down)
+      .sort((a, b) => a.row - b.row)) {
+      const at = y(row),
+        cy = Math.max(at, prev + (prefs.size === "크게" ? 28 : 22));
+      prev = cy;
+      height = Math.max(height, cy + 18);
+      svg += `<path d="M${x} ${at}L${x + dir * 10} ${cy}" stroke="${color}" stroke-width="1.4"/><path d="M${x} ${at - dir * 4}l-4 ${dir * 8}h8Z" fill="${color}" stroke="none"/>`;
+      const label = trip.dest + (trip.cls ? " " + grade(trip) : "행");
+      const side = down ? "right:47.5%" : "left:63.06%";
+      chips += `<button class="liveTrain ${down ? "down" : "up"} ${pos.state === "정차" ? "at" : ""}" style="top:${cy}px;${side};--tc:${trip.cls ? "#e5484d" : color};color:${trip.cls || !down ? "white" : contrast(color)}" data-act="${bind(() => openTrain(trip))}" aria-label="${esc(label)} ${esc(pos.n)}에서 ${esc(pos.next)} 방면 열차 상세">${esc(label)}</button>`;
     }
   }
-  return 0;
+  return `<div class="liveTracks" style="height:${height}px"><svg aria-hidden="true" viewBox="0 0 360 ${height}" preserveAspectRatio="none">${svg}</svg>${names}${chips}</div>`;
 }
 function live() {
   const l = lines[line],
-    group = db?.byLine.get(line) || [],
-    at = {},
-    time = now();
-  let count = 0;
-  for (const t of group) {
-    const p = position(t, time);
-    if (!p) continue;
-    count++;
-    const dir = direction(t, p.i);
-    (at[p.n] ??= [[], []])[dir < 0 ? 0 : 1].push(
-      btn(
-        (dir === 1 ? "↓ " : dir === -1 ? "↑ " : "→ ") +
-          esc(t.dest) +
-          "행 " +
-          grade(t) +
-          "<br><small>" +
-          esc(p.next) +
-          " " +
-          (p.state === "접근" ? "접근" : "방면") +
-          "</small>",
-        () => openTrain(t),
-        "wide chip",
-      ),
-    );
-  }
-  function lane(list = []) {
+    list = data.lines;
+  const head = liveToolbar();
+  if (liveList)
     return (
-      "<div>" +
-      (list.length > 2
-        ? list[0] +
-          "<details><summary>+" +
-          (list.length - 1) +
-          "편</summary>" +
-          list.slice(1).join("") +
-          "</details>"
-        : list.join("")) +
-      "</div>"
+      head +
+      "<h1>노선 목록</h1>" +
+      regions
+        .slice(1)
+        .map(
+          (r) =>
+            "<h2>" +
+            esc(r) +
+            "</h2>" +
+            list
+              .filter((k) => k.region === r)
+              .map((k) =>
+                row(
+                  btn(
+                    tag(k.name) + " " + esc(k.from) + " ↔ " + esc(k.to),
+                    () => viewLine(k.name),
+                    "grow item",
+                  ) + star("노선|" + k.name, true),
+                ),
+              )
+              .join(""),
+        )
+        .join("")
     );
-  }
+  const step = (d) =>
+    viewLine(list[(list.indexOf(l) + d + list.length) % list.length].name);
+  const stat = lineStats(schedule?.[line]);
+  const tracks = lineMarkers(
+    l,
+    liveOn ? db?.byLine.get(line) || [] : [],
+    now(),
+  );
+  const count = tracks.reduce((a, t) => a + t.length, 0);
+  const on = liveOn;
   return (
-    mast(
-      "열차 위치",
-      row(
-        select("노선", Object.keys(lines), line, (v) => viewLine(v)) +
-          star("노선|" + line),
-      ),
-    ) +
-    row(
-      tag(line) +
-        "<b>" +
-        (db ? count + "편 운행 중" : "조회 중") +
-        "</b>" +
-        btn("지리 지도", () => showTrainMap(line), "end on"),
-    ) +
-    "<p>시간표 기준 · 화살표는 계통 내 역 순서 기준<br>열차는 직전 정차역에 표시됩니다.</p>" +
-    l.routes
-      .map(
-        (r, k) =>
-          "<h3>" +
-          esc(r.stations[0]) +
-          " ↔ " +
-          esc(r.stations.at(-1)) +
-          '</h3><div class=lanes style="--c:' +
-          l.color +
-          '">' +
-          r.stations
-            .map(
-              (n) =>
-                lane(at[n]?.[0]) +
-                "<b>" +
-                btn(esc(n), () => openStation(n)) +
-                "</b>" +
-                lane(at[n]?.[1]),
-            )
-            .join("") +
-          "</div>",
-      )
-      .join("")
+    head +
+    `<section class="liveView" style="--mc:${l.color}">
+  <div class="liveNav">${btn("← 노선 목록", () => {
+    liveList = true;
+    go(3);
+  })}
+  ${btn('◀<span class="sr">이전 노선</span>', () => step(-1))}
+  ${btn('▶<span class="sr">다음 노선</span>', () => step(1))}</div>
+  <div class="liveCard"><div><i></i><h1>${esc(l.name)}</h1><small>${l.n}개역</small></div>
+  <div class="liveRoute">${esc(l.from)}${l.loop ? " 기점 순환" : " ↔ " + esc(l.to)}${l.night ? " · 심야" : ""}</div>
+  <div class="liveStats">${stat ? `<span>첫차 <b>${stat.first}</b></span><span>막차 <b>${stat.last}</b></span><span>${stat.peak ? `배차 러시 <b>${stat.peak}분</b> · 평시 <b>${stat.off}분</b>` : "배차 정보 미제공"}</span>` : schedule ? "시간표 미제공" : "시간표 조회 중…"}</div>
+  ${btn("지도형 노선도", () => showTrainMap(line))}</div>
+  <div class="liveSwitch"><button role="switch" aria-checked="${on}" data-act="${bind(
+    () => {
+      liveOn = !liveOn;
+      render();
+    },
+  )}"><i></i>실시간 위치 ${on ? "ON" : "OFF"}</button>
+  ${on ? `<span>🚇 ${!db ? "조회 중" : stat ? `<b>${count}</b>대 운행 중` : "위치 미제공"}</span>${btn('↻<span class="sr">위치 새로고침</span>', render)}` : ""}</div>
+  ${on ? '<div class="liveLegend"><span>▼ 하행 <small>기점→종점</small></span><span>▲ 상행 <small>종점→기점</small></span></div>' : ""}
+  ${l.routes.map((r, i) => (l.routes.length > 1 ? "<h3>" + esc(r.stations[0]) + " ↔ " + esc(r.stations.at(-1)) + "</h3>" : "") + liveTimeline(l, r, tracks[i])).join("")}
+  <small>님비레일 가상 철도 · 시간표 기반 위치</small></section>`
   );
 }
 function showTrainMap(n) {
@@ -2682,8 +2749,11 @@ setInterval(() => {
   if (page === 1 && showLive) $("canvas")?.refresh();
   if (
     page === "안내" ||
-    ([0, 3, "역", "열차"].includes(page) &&
-      !main.contains(document.activeElement))
+    (page === 3 &&
+      !liveList &&
+      liveOn &&
+      !main.contains(document.activeElement)) ||
+    ([0, "역", "열차"].includes(page) && !main.contains(document.activeElement))
   )
     render();
 }, 5000);

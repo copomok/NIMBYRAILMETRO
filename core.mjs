@@ -105,3 +105,69 @@ export function platform(data, line, n, next) {
   }
   return result;
 }
+
+// NIMBYRAILTABLE _metroSchedStats와 동일하게 편성 원점 출발, 주 방향 주간 배차를 집계한다.
+export function lineStats(entry) {
+  if (!entry?.t.length) return null;
+  const directions = new Map();
+  let first = Infinity,
+    last = -Infinity;
+  for (const f of entry.t) {
+    const d = service(f[1]),
+      key = f[2] + ">" + f[5];
+    first = Math.min(first, d);
+    last = Math.max(last, d);
+    if (!directions.has(key)) directions.set(key, []);
+    directions.get(key).push(d);
+  }
+  const deps = [...directions.values()]
+    .sort((a, b) => b.length - a.length)[0]
+    .sort((a, b) => a - b);
+  const gaps = [];
+  for (let i = 1; i < deps.length; i++) {
+    const prev = deps[i - 1],
+      gap = deps[i] - prev;
+    if (prev >= 90 && prev <= 1170 && gap > 0 && gap <= 120) gaps.push(gap);
+  }
+  gaps.sort((a, b) => a - b);
+  const pct = (p) => gaps[Math.floor(p * gaps.length)];
+  return {
+    first: clock(first).replace(/^0/, ""),
+    last: clock(last).replace(/^0/, ""),
+    peak: pct(0.15),
+    off: pct(0.8),
+  };
+}
+
+// 순환선의 중복 기점과 여러 지선에 걸친 역은 가장 가까운 정차역 쌍 하나에만 배정한다.
+export function lineMarkers(line, trips, time) {
+  const tracks = line.routes.map(() => []);
+  const pairs = new Map();
+  for (const trip of trips) {
+    const pos = position(trip, time);
+    if (!pos) continue;
+    const key = JSON.stringify([pos.n, pos.next]);
+    if (!pairs.has(key)) {
+      let best;
+      line.routes.forEach(({ stations: s }, route) => {
+        s.forEach((n, i) => {
+          if (n !== pos.n) return;
+          s.forEach((next, j) => {
+            const dist = Math.abs(j - i);
+            if (next === pos.next && dist && (!best || dist < best.dist))
+              best = { route, i, j, dist };
+          });
+        });
+      });
+      pairs.set(key, best);
+    }
+    const pair = pairs.get(key);
+    if (!pair) continue;
+    const { route, i, j } = pair;
+    const from = trip.s[pos.i].d,
+      to = trip.s[pos.i + 1].a;
+    const frac = time <= from ? 0 : (time - from) / (to - from);
+    tracks[route].push({ trip, pos, down: j > i, row: i + (j - i) * frac });
+  }
+  return tracks;
+}
