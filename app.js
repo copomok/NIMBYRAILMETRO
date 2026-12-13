@@ -34,7 +34,6 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
-  roundDiagram,
   parallelPath,
   diagramSegments,
   segmentKey,
@@ -157,6 +156,7 @@ function recent(n) {
 }
 let preferredLine = "";
 function openStation(n, preferred = "") {
+  tableBack = "역";
   preferredLine = preferred;
   station = n;
   group = "";
@@ -728,7 +728,9 @@ function boardsAt(n) {
     [...boards].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)),
   );
 }
+let tableBack = "역";
 function showTable(name, dir) {
+  tableBack = page;
   group = boardKey(name, dir);
   expressOnly = false;
   go("시간표");
@@ -864,7 +866,7 @@ function table() {
       "</div>"
     );
   }
-  return `<div class="schedule" style="--rail:${l.color};--railText:${contrast(l.color)};--cols:${columns.length}"><div class=sheetTitle>${btn("‹", () => go("역"))}<b>${esc(station)} · ${esc(name)}</b>${btn(
+  return `<div class="schedule" style="--rail:${l.color};--railText:${contrast(l.color)};--cols:${columns.length}"><div class=sheetTitle>${btn("‹", () => go(tableBack))}<b>${esc(station)} · ${esc(name)}</b>${btn(
     compact ? "상세" : "간략",
     () => {
       compact = !compact;
@@ -1010,7 +1012,12 @@ function refreshPanelArrivals() {
     .join("");
   board.querySelectorAll("button").forEach((button, i) => {
     const a = entries[i];
-    button.onclick = () => openTrain(a.trip, a.i);
+    button.onclick = () => {
+      station = selected;
+      preferredLine = name;
+      const dir = sections(lines[name], [station, a.next])[1] || a.next;
+      showTable(name, dir);
+    };
   });
 }
 function clearMapStation() {
@@ -1262,7 +1269,7 @@ function setupMap() {
       ink = css.color,
       paper = css.backgroundColor;
     hit = [];
-    ctx.lineJoin = "round";
+    ctx.lineJoin = geo ? "round" : "miter";
     ctx.lineCap = "round";
     if (geo && tracks) {
       let visible = 0;
@@ -1299,10 +1306,10 @@ function setupMap() {
             ? "700 " + (close ? 14 : 12)
             : "500 " + (close ? 13 : 11)) + "px system-ui,sans-serif";
     const laneWidth = close
-      ? 4.2
+      ? 5.4
       : detail
-        ? 3
-        : Math.max(0.95, Math.min(1.8, z * 0.8));
+        ? 3.6
+        : Math.max(1.35, Math.min(2.4, z));
     const pitch = laneWidth + (detail ? 1.3 : 0.45);
     const radii = new Map(),
       avoid = new Set();
@@ -1364,24 +1371,14 @@ function setupMap() {
         const bright = highlight
           ? chosenEdges.has(name + key)
           : !focus || focus === name;
-        const width = shared
-          ? laneWidth
-          : (close
-              ? 6
-              : detail
-                ? 3.8
-                : Math.max(1.65, Math.min(2.8, z * 1.2))) +
-            (bright && (highlight || focus) ? 1 : 0);
+        const width = laneWidth;
         const curve = parallelPath(
           path,
           (shift + i - (names.length - 1) / 2) * spacing,
+          services.get(a).size === 1,
+          services.get(b).size === 1,
         );
-        strokes.push({
-          name,
-          curve: roundDiagram(curve, Math.min(26, z * 1.4)),
-          width,
-          bright,
-        });
+        strokes.push({ name, curve, width, bright });
       });
     }
     for (const { name, curve, width, bright } of strokes.sort(
@@ -1418,6 +1415,7 @@ function setupMap() {
         ctx.stroke();
       }
     }
+    if (!geo) ctx.letterSpacing = "0.45px";
     ctx.font = "600 12px system-ui,sans-serif";
     for (const n of active) {
       const [x, y] = xy(n);
@@ -1582,7 +1580,8 @@ function setupMap() {
           b < 14 ||
           b > h - 4 ||
           labels.some(
-            ([l, t, v]) => Math.abs(b - t) < 17 && a < l + v && l < a + width,
+            ([l, t, v]) =>
+              Math.abs(b - t) < 21 && a < l + v + 6 && l < a + width + 6,
           )
         )
           return false;
