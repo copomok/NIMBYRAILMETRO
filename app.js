@@ -801,6 +801,34 @@ function stationLocation(s) {
   const url = `https://www.openstreetmap.org/?mlat=${lat}&amp;mlon=${lon}#map=17/${lat}/${lon}`;
   return `<div class="stationLocation">${glyph("pin")}<div><small>가상 역 위치 · 행정동 주소</small><div>${esc(s.address || "주소 정보 미제공")}</div></div><a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="실제 지도에서 역 위치 보기 (새 창)">실제 지도 ↗</a></div>`;
 }
+// RailLink의 #station-info는 선택 상태가 없으면 기본 출발역을 표시한다.
+// 같은 출처의 역 목록에서 정확히 일치하는 역만 선택하고 다른 페이지는 건드리지 않는다.
+function openRailLink(name) {
+  const url = new URL("/Railrink/#stations", location.href);
+  const rail = window.open(url.href, "_blank");
+  if (!rail) {
+    location.assign(url.href);
+    return;
+  }
+  rail.opener = null;
+  const deadline = Date.now() + 30000;
+  const timer = setInterval(() => {
+    if (rail.closed || Date.now() > deadline) return clearInterval(timer);
+    try {
+      if (rail.location.href === "about:blank") return;
+      if (rail.location.href !== url.href) return clearInterval(timer);
+      const list = rail.document.getElementById("station-directory");
+      if (!list?.childElementCount) return;
+      clearInterval(timer);
+      const match = [...list.querySelectorAll("[data-directory-station]")].find(
+        (el) => el.dataset.directoryStation === name,
+      );
+      match?.click();
+    } catch {
+      clearInterval(timer);
+    }
+  }, 150);
+}
 function detail() {
   const n = station,
     s = stations[n];
@@ -818,7 +846,10 @@ function detail() {
             .join("") + btn("지도", () => locate(n)),
         ),
     ) +
-    btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on stationSchedule");
+    btn("전체 시간표 · 첫차 및 막차", () => go("시간표"), "on stationSchedule") +
+    (s.railStop
+      ? btn(icon(3) + " 레일링크 기차역 정보 ↗", () => openRailLink(n), "railLink")
+      : "");
   const info = `<details id=info><summary><span>역 정보</span> <small>승강장 · 출입구 · 편의시설</small></summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
     "주변 역",
     () => {
@@ -953,6 +984,15 @@ let zoom = 1,
   selected = "",
   initialHub = "",
   draw = () => {};
+let beforeRoute;
+function closeRouteMap() {
+  if (previousMap) previousMap.highlight = false;
+  if (highlight && beforeRoute) {
+    ({ region, focus, selected, initialHub, bandLine, zoom, dx, dy, mapMode, showLive } = beforeRoute);
+  }
+  beforeRoute = null;
+  highlight = false;
+}
 function resetMap() {
   bandLine = "";
   initialHub = "";
@@ -1924,6 +1964,7 @@ let requestId = 0,
   message = "",
   lastQuery;
 function run(override, onMap = false) {
+  closeRouteMap();
   results = [];
   chosen = null;
   message = "";
@@ -2092,6 +2133,8 @@ function summary() {
       run();
     }) +
     btn("닫기", () => {
+      closeRouteMap();
+      chosen = null;
       results = [];
       go(tab);
     }) +
@@ -2139,6 +2182,7 @@ function summary() {
       btn(
         "검색 조건 변경",
         () => {
+          closeRouteMap();
           results = [];
           go(2);
         },
@@ -2173,6 +2217,7 @@ function summary() {
   );
 }
 function editTime(type, t) {
+  closeRouteMap();
   arrive = type;
   when = clock(t);
   mode = "최소시간";
@@ -2231,6 +2276,9 @@ function timeline() {
           run({ mode: "최소시간", reverse: false, time: p[0].d + 1 }),
         ) +
         btn("지도 보기", () => {
+          if (!highlight) beforeRoute = {
+            region, focus, selected, initialHub, bandLine, zoom, dx, dy, mapMode, showLive,
+          };
           resetMap();
           region = "전체";
           focus = "";

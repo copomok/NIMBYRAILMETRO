@@ -2292,3 +2292,16 @@ body[data-view="1"] .panel {
   font-size: 0.8rem;
   padding: 12px 0;
 }
+
+.railLink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  padding: 0;
+  min-height: 44px;
+}
+.railLink svg {
+  width: 19px;
+  height: 19px;
+}
