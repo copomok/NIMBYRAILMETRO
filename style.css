@@ -1867,11 +1867,18 @@ body[data-view="1"] .panel {
   background: var(--blue);
   border-color: var(--blue);
 }
-.panel:has(.panelMode[aria-pressed="true"]) .arrivals em {
+.panel .arrivals button,
+.panel .arrivals small {
   display: block;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-size: 0.86em;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.panel .arrivals button {
+  letter-spacing: -0.025em;
+}
+.panel:has(.panelMode[aria-pressed="true"]) .arrivals em {
+  font-size: 0.92em;
 }
 .sourceLabel {
   font-size: 0.76rem;
