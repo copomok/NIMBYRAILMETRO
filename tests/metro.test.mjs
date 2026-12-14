@@ -724,17 +724,14 @@ test("해안선은 45도 격자를 따르고 섬을 포함한 모든 역을 육�
   assert.ok(places.some((p) => p.name === "팔달구" && p.level === 1));
 });
 
-test("지선 방면과 순환 화살표는 실제 시간표에 있는 방향만 사용한다", () => {
+test("시간표 기반 지선 방면은 유지하고 순환선 화살표는 제외한다", () => {
   const edges = diagramSegments(data.lines);
   const signs = diagramDirections(data.lines, edges, db);
   assert.equal(
     signs.get("경부선" + segmentKey("천안", "남천안"))[0].dest,
     "조치원",
   );
-  const ring = signs.get("수원외곽순환선" + segmentKey("곡정", "신영통"));
-  assert.deepEqual(
-    ring.map((s) => s.reverse),
-    [false, true],
-  );
+  for (const line of data.lines.filter(l => l.loop))
+    for (const key of edges.keys()) assert.ok(!signs.has(line.name + key));
   assert.equal(diagramDirections(data.lines, edges, undefined).size, 0);
 });
