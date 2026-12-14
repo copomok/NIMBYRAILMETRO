@@ -1,3 +1,4 @@
+import { diagramRivers } from "./rivers.mjs";
 import { matchMetroStops } from "./source-map.mjs";
 import { diagram, diagramPaths } from "./layout.mjs";
 import fs from "node:fs";
@@ -150,6 +151,7 @@ fs.writeFileSync(
     version,
     updated,
     layout,
+    rivers: diagramRivers(layout),
     paths: diagramPaths(lines, layout),
     mapSource,
     stations,

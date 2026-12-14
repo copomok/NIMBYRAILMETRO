@@ -633,3 +633,61 @@ test("레일링크 연결은 일반열차 정차역도 포함하고 다른 지�
   for (const name of ["금천", "덕천"]) assert.ok(!stops[name].railStop);
   for (const s of Object.values(stops)) if (s.highSpeed) assert.ok(s.railStop);
 });
+
+test("하천 격자는 45도 단위이며 모든 역을 수면 밖에 둔다", () => {
+  for (const { name, points } of data.rivers) {
+    for (let i = 1; i < points.length; i++) {
+      const [x, y] = points[i - 1];
+      const dx = points[i][0] - x,
+        dy = points[i][1] - y;
+      const length2 = dx * dx + dy * dy;
+      assert.ok(length2 && (!dx || !dy || Math.abs(dx) === Math.abs(dy)), name);
+      for (const [station, [u, v]] of Object.entries(data.layout)) {
+        const t = Math.min(
+          1,
+          Math.max(0, ((u - x) * dx + (v - y) * dy) / length2),
+        );
+        assert.ok(
+          Math.hypot(u - x - t * dx, v - y - t * dy) >= 1.4,
+          name + " " + station,
+        );
+      }
+    }
+  }
+});
+
+test("양안 사이의 실제 노선 구간은 강을 한 번만 건넌다", () => {
+  for (const [name, a, b] of [
+    ["한강", "이촌", "동작"],
+    ["한강", "서빙고", "반포"],
+    ["한강", "청담", "성수"],
+    ["한강", "한강로", "동노량진"],
+    ["낙동강", "대저", "덕천"],
+    ["낙동강", "삼랑진", "이작"],
+    ["서낙동강", "장유", "남대저"],
+    ["영산강", "공항", "광주시청"],
+    ["금강", "규암", "부여"],
+    ["금강", "새롬나성", "대평"],
+    ["태화강", "우정", "신정(울산)"],
+  ]) {
+    const river = data.rivers.find((r) => r.name === name).points;
+    const path = data.paths[segmentKey(a, b)];
+    let crossings = 0;
+    for (let j = 1; j < path.length; j++) {
+      const [x, y] = path[j - 1],
+        [u, v] = path[j];
+      const side = ([p, q]) => (p - x) * (v - y) - (q - y) * (u - x);
+      for (let i = 1; i < river.length; i++) {
+        const p = river[i - 1],
+          q = river[i];
+        if (side(p) > 0 === side(q) > 0) continue;
+        const t = side(p) / (side(p) - side(q));
+        const dot =
+          (p[0] + t * (q[0] - p[0]) - x) * (u - x) +
+          (p[1] + t * (q[1] - p[1]) - y) * (v - y);
+        if (dot > 0 && dot < (u - x) ** 2 + (v - y) ** 2) crossings++;
+      }
+    }
+    assert.equal(crossings, 1, name + " " + a + "–" + b);
+  }
+});
