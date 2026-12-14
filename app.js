@@ -1222,7 +1222,7 @@ function mapPage() {
     (mapMode === "지리"
       ? "회색 선은 레일링크 전체 선로(기차 포함) · 색상 점은 전철 계통 확인 역"
       : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
-    " · 노선 선택 시 사각형은 급행 정차 · 삼각형 직전 정차역</small>" +
+    " · 노선 선택 시 사각형은 급행 정차 · 원형 열차 아이콘은 직전 정차역</small>" +
     (selected ? stationPanel(selected) : "")
   );
 }
@@ -2165,8 +2165,26 @@ function setupMap() {
             const p = position(t, now());
             if (!p || !pts[p.n]) continue;
             const [x, y] = xy(p.n);
+            if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
+            ctx.save();
+            ctx.translate(x, y);
             ctx.fillStyle = ink;
-            ctx.fillText("▲", x - 5, y);
+            ctx.strokeStyle = paper;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(0, 0, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.roundRect(-4, -5, 8, 9, 2);
+            ctx.moveTo(-4, 0);
+            ctx.lineTo(4, 0);
+            ctx.moveTo(-2, 4);
+            ctx.lineTo(-4, 6);
+            ctx.moveTo(2, 4);
+            ctx.lineTo(4, 6);
+            ctx.stroke();
+            ctx.restore();
           }
     };
     paintLive();
