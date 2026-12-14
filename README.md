@@ -58,3 +58,7 @@ python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 ### 고속철도 정차역 표기
 
 원본 ALL_TRAINS와 공용 gc, isPassStop으로 정차 여부를 계산한다. 지도용 로고는 [코레일톡 아이콘의 KTX 표장](https://github.com/prgrms-web-devcourse-final-project/WEB5_6_MOCI_FE/blob/HEAD/src/assets/logos/KTX_logo.svg)과 [SRT 예매 페이지의 상단 표장](https://github.com/seroak/srt-macro/blob/HEAD/docs/screenshots/srt-login-page.png) 영역을 사용한다. 각 상표는 해당 운영사에 귀속된다.
+
+### 일반 노선도 배경과 방향 표시
+
+`scenery.mjs`의 해안·섬·산지·공원·호수는 안내도 격자에 맞춰 그린 참고 지형이다. 역 주소별로 중심에 가까운 역을 골라 지역명을 배치한다. 역명과 노선 표지가 우선이며 빈 공간이 부족하면 지역명을 생략한다. 분기 방면과 순환선 화살표는 운행 시간표가 로드된 뒤 실제 인접 정차 순서를 확인해 표시한다. 배경 지형은 지리 지도와 경로 탐색에 사용하지 않는다.

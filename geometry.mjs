@@ -263,3 +263,37 @@ export function boardColumns(line, station, sides, selected) {
     return available.includes(selected) ? selected : available[0];
   });
 }
+
+// 분기와 순환 방향은 시간표에 실제 존재하는 인접 정차 순서에서 가져온다.
+export function diagramDirections(lines, edges, db) {
+  const signs = new Map();
+  for (const line of lines) {
+    if (!line.loop && line.routes.length < 2) continue;
+    const degree = new Map();
+    for (const { a, b, names } of edges.values())
+      if (names.includes(line.name))
+        for (const n of [a, b]) degree.set(n, (degree.get(n) || 0) + 1);
+    const trips = db?.byLine.get(line.name) || [];
+    for (const [key, { a, b, names }] of edges) {
+      if (!names.includes(line.name)) continue;
+      for (const [start, next] of [
+        [a, b],
+        [b, a],
+      ]) {
+        if (!line.loop && degree.get(start) < 3) continue;
+        const trip = trips.find(
+          (t) =>
+            (line.loop || degree.get(t.dest) === 1) &&
+            t.s.some((s, i) => s.n === start && t.s[i + 1]?.n === next),
+        );
+        if (!trip) continue;
+        const id = line.name + key;
+        if (!signs.has(id)) signs.set(id, []);
+        signs
+          .get(id)
+          .push({ reverse: start === b, dest: line.loop ? "" : trip.dest });
+      }
+    }
+  }
+  return signs;
+}

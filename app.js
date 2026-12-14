@@ -36,6 +36,7 @@ import {
   exitLanes,
   parallelPath,
   diagramSegments,
+  diagramDirections,
   segmentKey,
   restrictions,
   eventWindows,
@@ -1290,6 +1291,110 @@ function logoLayer(img, dark) {
   ctx.putImageData(pixels, 0, 0);
   return layer;
 }
+// 이 레이어는 일반 안내도 전용이며 역과 선로의 클릭 영역을 만들지 않는다.
+function paintLandscape(ctx, project, css, z) {
+  const { coast, islands, parks } = data.scenery;
+  const color = (key) => css.getPropertyValue(key).trim();
+  const water = color("--river");
+  ctx.save();
+  const sea = new Path2D();
+  for (const ring of [coast, ...islands]) {
+    sea.moveTo(...project(ring[0]));
+    for (const p of ring.slice(1)) sea.lineTo(...project(p));
+    sea.closePath();
+  }
+  ctx.fillStyle = water;
+  ctx.fill(sea, "evenodd");
+  for (const { x, y, w, h, lake } of parks) {
+    if (w * z < 3) continue;
+    ctx.beginPath();
+    const corners = [
+      [-1, -0.15],
+      [-0.55, -1],
+      [0.42, -1],
+      [1, -0.32],
+      [1, 0.34],
+      [0.48, 1],
+      [-0.46, 1],
+      [-1, 0.36],
+    ];
+    for (const [u, v] of corners)
+      ctx.lineTo(...project([x + w * u, y + h * v]));
+    ctx.closePath();
+    ctx.fillStyle = lake ? water : color("--park");
+    ctx.fill();
+  }
+  ctx.restore();
+  return sea;
+}
+
+function placeAreaNames(ctx, project, css, z, w, h, free) {
+  const { parks, places } = data.scenery;
+  const used = [];
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  function place(name, at, size, tint, range) {
+    const [cx, cy] = project(at);
+    if (cx < -range || cx > w + range || cy < -range || cy > h + range) return;
+    ctx.font = "600 " + size + "px system-ui,sans-serif";
+    const rx = ctx.measureText(name).width / 2 + 4,
+      ry = size / 2 + 4;
+    for (const [u, v] of [
+      [0, 0],
+      [0, -0.55],
+      [0, 0.55],
+      [0.7, 0],
+      [-0.7, 0],
+      [0.7, 0.7],
+      [-0.7, -0.7],
+      [-0.7, 0.7],
+      [0.7, -0.7],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const x = cx + range * u,
+        y = cy + range * v;
+      if (
+        used.some(
+          ([a, b, r]) =>
+            Math.abs(x - a) < rx + r + 38 && Math.abs(y - b) < size + 55,
+        )
+      )
+        continue;
+      if (!free(x, y, rx, ry, cx, cy)) continue;
+      ctx.fillStyle = tint;
+      ctx.fillText(name, x, y);
+      used.push([x, y, rx]);
+      return;
+    }
+  }
+  const color = (key) => css.getPropertyValue(key).trim();
+  for (const p of parks) {
+    if (p.w * z > 26)
+      place(
+        p.name,
+        [p.x, p.y],
+        11,
+        color(p.lake ? "--river-ink" : "--landmark"),
+        Math.min(32, p.h * z * 0.65),
+      );
+  }
+  const local = z >= 11;
+  for (const p of places) {
+    if (region !== "전체" && !p.regions.includes(region)) continue;
+    if ((p.level && !local) || (!p.level && local && p.count > 14)) continue;
+    if (p.count < (z < 1 ? 12 : z < 2 ? 6 : z < 4 ? 3 : 1)) continue;
+    place(
+      p.name,
+      p.at,
+      p.level ? 16 : z < 2 ? 13 : 18,
+      color("--area"),
+      Math.min(105, 30 + z * 6),
+    );
+  }
+  ctx.restore();
+}
 function setupMap() {
   for (const brand of ["KTX", "SRT"]) {
     if (railLogos.has(brand)) continue;
@@ -1317,6 +1422,7 @@ function setupMap() {
         pts[n] ??= geo ? [x, -y * 1.26] : [x, y];
       });
     }
+  const guides = geo ? new Map() : diagramDirections(ls, edges, db);
   const exits = exitLanes(edges, data.paths);
   // 노선 필터와 무관하게, 도식에 실제로 그려지는 노선만 환승 표지에 넣는다.
   const services = new Map(),
@@ -1343,8 +1449,10 @@ function setupMap() {
       if (names.includes(line.name))
         for (const n of [a, b]) degree.set(n, (degree.get(n) || 0) + 1);
     for (const [n, count] of degree)
-      if (count === 1 && (!focus || focus === line.name) && !terminals.has(n))
-        terminals.set(n, line);
+      if (count === 1 && (!focus || focus === line.name)) {
+        if (!terminals.has(n)) terminals.set(n, []);
+        terminals.get(n).push(line);
+      }
   }
   const active = Object.keys(pts).filter(
     (n) => !focus || stations[n].lines.includes(focus),
@@ -1474,6 +1582,7 @@ function setupMap() {
       ctx.stroke();
     }
     // 배경 수계도 선로와 같은 투영을 사용하되 역 선택과 경로 탐색에서는 제외한다.
+    const sea = geo ? null : paintLandscape(ctx, projectPoint, css, z);
     const waterways = [];
     if (!geo) {
       ctx.save();
@@ -1541,7 +1650,7 @@ function setupMap() {
           services.get(a).size === 1,
           services.get(b).size === 1,
         );
-        strokes.push({ name, curve, width, bright });
+        strokes.push({ name, curve, width, bright, signs:guides.get(name+key) });
       });
     }
     for (const { name, curve, width, bright } of strokes.sort(
@@ -1562,6 +1671,60 @@ function setupMap() {
       }
     }
     ctx.globalAlpha = 1;
+    const directions = [],
+      loopMarks = [];
+    if (!geo && detail)
+      for (const { name, curve, bright, signs } of strokes) {
+        if (!bright || !signs) continue;
+        if (lines[name].loop) {
+          const [a, b] = curve[0],
+            [u, v] = curve.at(-1);
+          const x = (a + u) / 2,
+            y = (b + v) / 2;
+          if (
+            Math.hypot(a - u, b - v) < 60 ||
+            loopMarks.some(([p, q]) => Math.hypot(p - x, q - y) < 148)
+          )
+            continue;
+          loopMarks.push([x, y]);
+        }
+        for (const { reverse, dest } of signs) {
+          const path = reverse ? [...curve].reverse() : curve;
+          const j = path.findIndex(
+            ([u, v], i) =>
+              i > 0 &&
+              Math.hypot(u - path[i - 1][0], v - path[i - 1][1]) > (dest ? 42 : 56),
+          );
+          if (j < 1) continue;
+          const [a, b] = path[j - 1],
+            [u, v] = path[j];
+          const angle = Math.atan2(v - b, u - a);
+          const fraction = dest
+            ? Math.min(0.5, 86 / Math.hypot(u - a, v - b))
+            : 0.63;
+          const x = a + (u - a) * fraction,
+            y = b + (v - b) * fraction;
+          if (x < 6 || x > w - 6 || y < 6 || y > h - 6) continue;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(angle);
+          ctx.beginPath();
+          ctx.moveTo(-4, -4);
+          ctx.lineTo(3, 0);
+          ctx.lineTo(-4, 4);
+          ctx.strokeStyle = lines[name].color;
+          ctx.lineWidth = 5;
+          ctx.lineJoin = "round";
+          ctx.stroke();
+          ctx.strokeStyle = contrast(lines[name].color);
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.restore();
+          if (dest) directions.push({ x, y, dest, name, angle });
+          for (let q = -5; q <= 5; q += 2)
+            for (let r = -5; r <= 5; r += 2) avoid.add(cellKey(x + q, y + r));
+        }
+      }
     for (const e of activeEvents) {
       const [a, b] = e.between;
       if (!pts[a] || !pts[b]) continue;
@@ -1821,20 +1984,24 @@ function setupMap() {
     }
     // 역명과 선로를 먼저 배치한다. 종점 표지는 채우고 구간 안내는 외곽선만 쓴다.
     if (!geo && detail) {
-      const marked = new Set();
       ctx.font = "700 11px system-ui,sans-serif";
-      function badge(line, n, positions) {
-        const text = line.name,
+      function badge(line, n, positions, label) {
+        const text = label || line.name.replace(/^광주([12])호선$/, "$1"),
           bw = Math.ceil(ctx.measureText(text).width) + 14;
         for (const [bx, by] of positions(bw)) {
+          if (
+            menuBounds &&
+            bx + bw > menuBounds[0] &&
+            bx < menuBounds[2] &&
+            by + 18 > menuBounds[1] &&
+            by < menuBounds[3]
+          )
+            continue;
           if (bx < 2 || bx + bw > w - 2 || by < 2 || by + 20 > h) continue;
           if (
             [...labels, ...badges].some(
               ([l, t, v]) =>
-                t + 7 > by &&
-                t - 17 < by + 20 &&
-                l + v + 3 > bx &&
-                l < bx + bw + 3,
+                t + 7 > by && t - 17 < by + 20 && l + v + 3 > bx && l < bx + bw + 3,
             )
           )
             continue;
@@ -1855,13 +2022,11 @@ function setupMap() {
           ctx.fillStyle = n ? contrast(line.color) : ink;
           ctx.fillText(text, bx + 7, by + 13);
           badges.push([bx, by + 14, bw, n]);
-          marked.add(text);
-          return;
+          return true;
         }
       }
       for (const [x, y, width, n] of labels) {
-        const line = terminals.get(n);
-        if (line)
+        for (const line of terminals.get(n) || [])
           badge(line, n, (bw) => [
             [x + (width - bw) / 2, y - 37],
             [x + (width - bw) / 2, y + 9],
@@ -1869,31 +2034,59 @@ function setupMap() {
             [x - bw - 5, y - 14],
           ]);
       }
-      if (close)
-        for (const { name, curve, bright } of strokes) {
-          if (
-            !bright ||
-            marked.has(name) ||
-            badges.length >= Math.max(3, Math.floor((w * h) / 60000))
-          )
-            continue;
-          for (let i = 1; i < curve.length && !marked.has(name); i++) {
-            const [a, b] = curve[i - 1],
-              [u, v] = curve[i],
-              x = (a + u) / 2,
-              y = (b + v) / 2;
-            if (a === u && Math.abs(b - v) > 80)
-              badge(lines[name], null, (bw) => [
-                [x + 10, y - 9],
-                [x - 10 - bw, y - 9],
-              ]);
-            if (b === v && Math.abs(a - u) > 100)
-              badge(lines[name], null, (bw) => [
-                [x - bw / 2, y - 28],
-                [x - bw / 2, y + 10],
-              ]);
+      for (const { name, dest, x, y, angle } of directions)
+        badge(
+          lines[name],
+          null,
+          (bw) => {
+            const offset = Math.sign(Math.cos(angle) * Math.sin(angle)) * 20;
+            return [
+              [x + 12, y - 9 - offset],
+              [x - bw - 12, y - 9 + offset],
+              [x - bw / 2, y + 12],
+              [x - bw / 2, y - 30],
+            ];
+          },
+          dest + " 방면",
+        );
+      const repeated = [];
+      for (const { name, curve, bright } of strokes) {
+        if (!bright || badges.length >= Math.max(5, Math.floor((w * h) / 37000)))
+          continue;
+        for (let i = 1; i < curve.length; i++) {
+          const [a, b] = curve[i - 1],
+            [u, v] = curve[i],
+            length = Math.hypot(u - a, v - b);
+          if (length < 62) continue;
+          const count = Math.ceil(length / 340);
+          for (let j = 0; j < count; j++) {
+            const x = a + ((u - a) * (j + 0.5)) / count,
+              y = b + ((v - b) * (j + 0.5)) / count;
+            if (x < 0 || x > w || y < 0 || y > h) continue;
+            if (
+              repeated.some(
+                ([m, p, q]) => Math.hypot(x - p, y - q) < (m === name ? 245 : 80),
+              )
+            )
+              continue;
+            const positions = (bw) => [
+              [x + 10, y - 9],
+              [x - bw - 10, y - 9],
+              [x - bw / 2, y + 10],
+              [x - bw / 2, y - 28],
+            ];
+            if (
+              badge(lines[name], null, (bw) => {
+                const options = positions(bw);
+                return Math.abs(u - a) > Math.abs(v - b)
+                  ? options.slice(2)
+                  : options.slice(0, 2);
+              })
+            )
+              repeated.push([name, x, y]);
           }
         }
+      }
     }
     // 역명·노선 표지를 먼저 배치한 뒤 수면에 빈 공간이 있을 때만 하천명을 쓴다.
     const waterLabels = [];
@@ -1960,6 +2153,37 @@ function setupMap() {
       }
       ctx.restore();
     }
+    if (!geo)
+      placeAreaNames(ctx, projectPoint, css, z, w, h, (x, y, rx, ry, cx, cy) => {
+        if (ctx.isPointInPath(sea, (cx+x)*d/2, (cy+y)*d/2, "evenodd")) return false;
+        if (ctx.isPointInPath(sea, x * d, y * d, "evenodd")) return false;
+        for (const t of [0.5, 1]) {
+          if (ctx.isPointInPath(sea, (x+t*rx)*d, y*d, "evenodd") ||
+              ctx.isPointInPath(sea, (x-t*rx)*d, y*d, "evenodd")) return false;
+        }
+        if (x < rx || x + rx > w || y < ry || y + ry > h) return false;
+        if (
+          menuBounds &&
+          x + rx > menuBounds[0] &&
+          x - rx < menuBounds[2] &&
+          y + ry > menuBounds[1] &&
+          y - ry < menuBounds[3]
+        )
+          return false;
+        if (
+          [...labels, ...badges].some(
+            ([l, t, bw]) =>
+              x + rx > l && x - rx < l + bw && y + ry > t - 16 && y - ry < t + 6,
+          )
+        )
+          return false;
+        if (waterLabels.some(([a, b]) => Math.hypot(a - x, b - y) < rx + 42))
+          return false;
+        for (let a = x - rx; a <= x + rx; a += 2)
+          for (let b = y - ry; b <= y + ry; b += 2)
+            if (avoid.has(cellKey(a, b))) return false;
+        return true;
+      });
     labels.push(...badges.filter((badge) => badge[3]));
     if (!showLive) return;
     background = ctx.getImageData(0, 0, c.width, c.height);

@@ -659,6 +659,9 @@ body[data-view="1"] main > .row {
   --line: #e3e6ef;
   --track: #aab3c3;
   --river: #d6edfa;
+  --park: #e3f2e5;
+  --landmark: #628572;
+  --area: #99a8ba;
   --river-ink: #387699;
   --brand: #2938b5;
   --mint: #83f1d1;
@@ -667,6 +670,9 @@ body[data-view="1"] main > .row {
 :root[data-theme="다크"] {
   --track: #56667f;
   --river: #193a51;
+  --park: #193830;
+  --landmark: #82af99;
+  --area: #657e98;
   --river-ink: #92c9e8;
   --brand: #182465;
   --mint: #83f1d1;

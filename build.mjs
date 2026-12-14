@@ -1,3 +1,4 @@
+import { scenery } from "./scenery.mjs";
 import { diagramRivers } from "./rivers.mjs";
 import { matchMetroStops } from "./source-map.mjs";
 import { diagram, diagramPaths } from "./layout.mjs";
@@ -152,6 +153,7 @@ fs.writeFileSync(
     updated,
     layout,
     rivers: diagramRivers(layout),
+    scenery: scenery(layout, stations, lines),
     paths: diagramPaths(lines, layout),
     mapSource,
     stations,

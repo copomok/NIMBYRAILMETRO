@@ -691,3 +691,50 @@ test("양안 사이의 실제 노선 구간은 강을 한 번만 건넌다", () 
     assert.equal(crossings, 1, name + " " + a + "–" + b);
   }
 });
+
+import { diagramDirections } from "../geometry.mjs";
+test("해안선은 45도 격자를 따르고 섬을 포함한 모든 역을 육지에 둔다", () => {
+  const { coast, islands, parks, places } = data.scenery;
+  const water = ([x, y]) => {
+    let inside = false;
+    for (const path of [coast, ...islands]) {
+      path.forEach(([a, b], i) => {
+        const [c, e] = path.at(i - 1);
+        if (y > b !== y > e && x < a + ((c - a) * (y - b)) / (e - b))
+          inside = !inside;
+      });
+    }
+    return inside;
+  };
+  for (const ring of [coast, ...islands])
+    ring.forEach(([a, b], i) => {
+      const [u, v] = ring.at(i - 1);
+      assert.ok(a === u || b === v || Math.abs(u - a) === Math.abs(v - b));
+    });
+  for (const [name, point] of Object.entries(data.layout))
+    assert.equal(water(point), false, name);
+  for (const p of [
+    [90, 150],
+    [750, 790],
+    [625, 860],
+  ])
+    assert.ok(water(p));
+  assert.ok(parks.some((p) => p.lake));
+  assert.ok(places.some((p) => p.name === "서울특별시"));
+  assert.ok(places.some((p) => p.name === "팔달구" && p.level === 1));
+});
+
+test("지선 방면과 순환 화살표는 실제 시간표에 있는 방향만 사용한다", () => {
+  const edges = diagramSegments(data.lines);
+  const signs = diagramDirections(data.lines, edges, db);
+  assert.equal(
+    signs.get("경부선" + segmentKey("천안", "남천안"))[0].dest,
+    "조치원",
+  );
+  const ring = signs.get("수원외곽순환선" + segmentKey("곡정", "신영통"));
+  assert.deepEqual(
+    ring.map((s) => s.reverse),
+    [false, true],
+  );
+  assert.equal(diagramDirections(data.lines, edges, undefined).size, 0);
+});
