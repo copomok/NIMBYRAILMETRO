@@ -1690,24 +1690,7 @@ function setupMap() {
           const x = a + (u - a) * fraction,
             y = b + (v - b) * fraction;
           if (x < 6 || x > w - 6 || y < 6 || y > h - 6) continue;
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.rotate(angle);
-          ctx.beginPath();
-          ctx.moveTo(-4, -4);
-          ctx.lineTo(3, 0);
-          ctx.lineTo(-4, 4);
-          ctx.strokeStyle = lines[name].color;
-          ctx.lineWidth = 5;
-          ctx.lineJoin = "round";
-          ctx.stroke();
-          ctx.strokeStyle = contrast(lines[name].color);
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          ctx.restore();
           directions.push({ x, y, dest, name, angle });
-          for (let q = -5; q <= 5; q += 2)
-            for (let r = -5; r <= 5; r += 2) avoid.add(cellKey(x + q, y + r));
         }
       }
     for (const e of activeEvents) {
