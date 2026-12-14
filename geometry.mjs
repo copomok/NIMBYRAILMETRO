@@ -264,11 +264,11 @@ export function boardColumns(line, station, sides, selected) {
   });
 }
 
-// 분기와 순환 방향은 시간표에 실제 존재하는 인접 정차 순서에서 가져온다.
+// 지선 분기 방향은 시간표에 실제 존재하는 인접 정차 순서에서 가져온다.
 export function diagramDirections(lines, edges, db) {
   const signs = new Map();
   for (const line of lines) {
-    if (!line.loop && line.routes.length < 2) continue;
+    if (line.loop || line.routes.length < 2) continue;
     const degree = new Map();
     for (const { a, b, names } of edges.values())
       if (names.includes(line.name))
@@ -280,10 +280,10 @@ export function diagramDirections(lines, edges, db) {
         [a, b],
         [b, a],
       ]) {
-        if (!line.loop && degree.get(start) < 3) continue;
+        if (degree.get(start) < 3) continue;
         const trip = trips.find(
           (t) =>
-            (line.loop || degree.get(t.dest) === 1) &&
+            degree.get(t.dest) === 1 &&
             t.s.some((s, i) => s.n === start && t.s[i + 1]?.n === next),
         );
         if (!trip) continue;
@@ -291,7 +291,7 @@ export function diagramDirections(lines, edges, db) {
         if (!signs.has(id)) signs.set(id, []);
         signs
           .get(id)
-          .push({ reverse: start === b, dest: line.loop ? "" : trip.dest });
+          .push({ reverse: start === b, dest: trip.dest });
       }
     }
   }

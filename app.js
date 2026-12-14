@@ -1671,37 +1671,22 @@ function setupMap() {
       }
     }
     ctx.globalAlpha = 1;
-    const directions = [],
-      loopMarks = [];
+    const directions = [];
     if (!geo && detail)
       for (const { name, curve, bright, signs } of strokes) {
         if (!bright || !signs) continue;
-        if (lines[name].loop) {
-          const [a, b] = curve[0],
-            [u, v] = curve.at(-1);
-          const x = (a + u) / 2,
-            y = (b + v) / 2;
-          if (
-            Math.hypot(a - u, b - v) < 60 ||
-            loopMarks.some(([p, q]) => Math.hypot(p - x, q - y) < 148)
-          )
-            continue;
-          loopMarks.push([x, y]);
-        }
         for (const { reverse, dest } of signs) {
           const path = reverse ? [...curve].reverse() : curve;
           const j = path.findIndex(
             ([u, v], i) =>
               i > 0 &&
-              Math.hypot(u - path[i - 1][0], v - path[i - 1][1]) > (dest ? 42 : 56),
+              Math.hypot(u - path[i - 1][0], v - path[i - 1][1]) > 42,
           );
           if (j < 1) continue;
           const [a, b] = path[j - 1],
             [u, v] = path[j];
           const angle = Math.atan2(v - b, u - a);
-          const fraction = dest
-            ? Math.min(0.5, 86 / Math.hypot(u - a, v - b))
-            : 0.63;
+          const fraction = Math.min(0.5, 86 / Math.hypot(u - a, v - b));
           const x = a + (u - a) * fraction,
             y = b + (v - b) * fraction;
           if (x < 6 || x > w - 6 || y < 6 || y > h - 6) continue;
@@ -1720,7 +1705,7 @@ function setupMap() {
           ctx.lineWidth = 1.8;
           ctx.stroke();
           ctx.restore();
-          if (dest) directions.push({ x, y, dest, name, angle });
+          directions.push({ x, y, dest, name, angle });
           for (let q = -5; q <= 5; q += 2)
             for (let r = -5; r <= 5; r += 2) avoid.add(cellKey(x + q, y + r));
         }
