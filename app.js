@@ -1382,10 +1382,11 @@ function setupMap() {
           ([a, b], i) => ((i ? h : w) - 44) / Math.max(0.001, b - a),
         ),
       ) * zoom;
-    const xy = (n) => [
-      (pts[n][0] - center[0]) * z + w / 2 + dx,
-      (pts[n][1] - center[1]) * z + h / 2 + dy,
+    const projectPoint = ([x, y]) => [
+      (x - center[0]) * z + w / 2 + dx,
+      (y - center[1]) * z + h / 2 + dy,
     ];
+    const xy = (n) => projectPoint(pts[n]);
     const menu = $(".panelActions");
     let menuBounds;
     if (menu && pts[selected]) {
@@ -1465,16 +1466,37 @@ function setupMap() {
         for (let i = 1; i < path.length; i++)
           chosenEdges.add(leg.line + segmentKey(path[i - 1], path[i]));
       }
-    const project = (key) =>
-      data.paths[key].map(([x, y]) => [
-        (x - center[0]) * z + w / 2 + dx,
-        (y - center[1]) * z + h / 2 + dy,
-      ]);
+    const project = (key) => data.paths[key].map(projectPoint);
     function trace(path) {
       ctx.beginPath();
       ctx.moveTo(...path[0]);
       for (const point of path.slice(1)) ctx.lineTo(...point);
       ctx.stroke();
+    }
+    // 배경 수계도 선로와 같은 투영을 사용하되 역 선택과 경로 탐색에서는 제외한다.
+    const waterways = [];
+    if (!geo) {
+      ctx.save();
+      ctx.lineJoin = "round";
+      const water = css.getPropertyValue("--river").trim();
+      for (const river of data.rivers) {
+        if (region !== "전체" && river.region !== region) continue;
+        const path = river.points.map(projectPoint);
+        const main = river.name === "한강" || river.name === "낙동강";
+        const width = Math.min(34, Math.max(1.4, z * (main ? 2.15 : 1.65)));
+        // 하천이 지도 안에서 시작·종료되는 곳은 흐리게 하고 합류부는 이어 둔다.
+        const gradient = ctx.createLinearGradient(...path[0], ...path.at(-1));
+        if (!["서낙동강", "북한강", "남한강"].includes(river.name))
+          gradient.addColorStop(0, water + "00");
+        gradient.addColorStop(0.06, water);
+        gradient.addColorStop(0.94, water);
+        if (river.name !== "한강") gradient.addColorStop(1, water + "00");
+        ctx.strokeStyle = gradient;
+        ctx.lineWidth = width;
+        trace(path);
+        if (width >= 14) waterways.push({ ...river, path, width });
+      }
+      ctx.restore();
     }
     const strokes = [];
     for (const [key, edge] of edges) {
@@ -1872,6 +1894,71 @@ function setupMap() {
               ]);
           }
         }
+    }
+    // 역명·노선 표지를 먼저 배치한 뒤 수면에 빈 공간이 있을 때만 하천명을 쓴다.
+    const waterLabels = [];
+    for (const { name, path, width } of waterways) {
+      ctx.save();
+      const size = Math.min(13, Math.floor(width * 0.63));
+      ctx.font = "600 " + size + "px system-ui,sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = css.getPropertyValue("--river-ink").trim();
+      const length = ctx.measureText(name).width + 10;
+      const candidates = [];
+      for (let i = 1; i < path.length; i++) {
+        const [a, b] = path[i - 1],
+          [u, v] = path[i];
+        const span = Math.hypot(u - a, v - b);
+        const angle = Math.atan2(v - b, u - a);
+        for (let t = length / 2; t <= span - length / 2; t += 16) {
+          const x = a + ((u - a) * t) / span,
+            y = b + ((v - b) * t) / span;
+          if (x < 0 || y < 0 || x > w || y > h) continue;
+          candidates.push({ x, y, angle, score: Math.hypot(x - w / 2, y - h / 2) });
+        }
+      }
+      for (const { x, y, angle } of candidates.sort((a, b) => a.score - b.score)) {
+        const rx =
+          (length * Math.abs(Math.cos(angle)) + size * Math.abs(Math.sin(angle))) /
+            2 +
+          3;
+        const ry =
+          (length * Math.abs(Math.sin(angle)) + size * Math.abs(Math.cos(angle))) /
+            2 +
+          3;
+        if (x < rx || x + rx > w || y < ry || y + ry > h) continue;
+        if (
+          menuBounds &&
+          x + rx > menuBounds[0] &&
+          x - rx < menuBounds[2] &&
+          y + ry > menuBounds[1] &&
+          y - ry < menuBounds[3]
+        )
+          continue;
+        if (
+          [...labels, ...badges].some(
+            ([l, t, bw]) =>
+              x + rx > l && x - rx < l + bw && y + ry > t - 16 && y - ry < t + 6,
+          )
+        )
+          continue;
+        if (waterLabels.some(([u, v]) => Math.hypot(x - u, y - v) < 100)) continue;
+        let blocked = false;
+        for (let a = x - rx; a <= x + rx && !blocked; a += 2)
+          for (let b = y - ry; b <= y + ry; b += 2)
+            if (avoid.has(cellKey(a, b))) {
+              blocked = true;
+              break;
+            }
+        if (blocked) continue;
+        ctx.translate(x, y);
+        ctx.rotate(Math.abs(angle) > Math.PI / 2 ? angle + Math.PI : angle);
+        ctx.fillText(name, 0, 0);
+        waterLabels.push([x, y]);
+        break;
+      }
+      ctx.restore();
     }
     labels.push(...badges.filter((badge) => badge[3]));
     if (!showLive) return;

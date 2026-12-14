@@ -658,12 +658,16 @@ body[data-view="1"] main > .row {
   --wash: #edf0ff;
   --line: #e3e6ef;
   --track: #aab3c3;
+  --river: #d6edfa;
+  --river-ink: #387699;
   --brand: #2938b5;
   --mint: #83f1d1;
   --shade: 0 5px 16px #14215309;
 }
 :root[data-theme="다크"] {
   --track: #56667f;
+  --river: #193a51;
+  --river-ink: #92c9e8;
   --brand: #182465;
   --mint: #83f1d1;
   --blue: #a6b7ff;
