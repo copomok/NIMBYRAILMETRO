@@ -320,3 +320,49 @@ export function stationPath(path, offset) {
   }
   return [path[0], ...curve, path.at(-1)];
 }
+
+// 종로 병행 구간은 역마다 중심으로 모으지 않고 장신대에서 한 번만 꺾는다.
+// 구간별 경로 강조를 위해 평행 이동 후 다시 역 단위로 나눈다.
+export function jongnoLanes(edges, project, pitch) {
+  const stops = ["청량리", "장신대", "종로5가", "종로1가", "서울", "한강로"];
+  const keys = stops.slice(1).map((n, i) => segmentKey(stops[i], n));
+  const lanes = new Map();
+  const names = edges.get(keys[0])?.names;
+  if (!names || names.length < 2 || keys.some((key, i) => {
+    const e = edges.get(key);
+    return e?.a !== stops[i] || e.names.length !== names.length ||
+      names.some((name, j) => e.names[j] !== name);
+  })) return lanes;
+  const parts = keys.map(project);
+  if (parts.some(p => p.length !== 2)) return lanes;
+  const path = [...parts.map(p => p[0]), parts.at(-1)[1]];
+  const half = (names.length - 1) / 2;
+  const spacing = laneSpacing(path, half, pitch);
+  const curves = names.map((_, i) => {
+    const offset = (i - half) * spacing;
+    return stationPath(path, offset);
+  });
+  keys.forEach((key, i) => {
+    lanes.set(key, curves.map((c, j) =>
+      j === half ? parts[i] : c.slice(i ? i + 1 : 0, i === keys.length - 1 ? c.length : i + 3)));
+  });
+  // 서울에서 같은 방향으로 나가는 GTX는 종로 선로 바깥으로 분리한다.
+  const bypass = segmentKey("서울", "청량리");
+  const express = edges.get(bypass);
+  if (express?.a === "서울") {
+    const p = project(bypass);
+    if (p.length === 4 && p[1][1] === p[2][1]) {
+      // 첫 대각선만 오른쪽으로 옮겨 명동을 지나는 수평 구간은 유지한다.
+      const delta = Math.min(half * spacing * Math.SQRT2, (p[2][0] - p[1][0]) / 3);
+      const shifted = p.map(([x, y], i) => [i < 2 ? x + delta : x, y]);
+      const gap = laneSpacing(shifted, express.names.length, pitch);
+      lanes.set(bypass, express.names.map((_, i) => {
+        const curve = stationPath(shifted, (i + 1) * gap);
+        curve[0] = p[0];
+        curve[1] = [p[0][0], p[0][1] + delta + Math.SQRT2 * (i + 1) * gap];
+        return curve;
+      }));
+    }
+  }
+  return lanes;
+}

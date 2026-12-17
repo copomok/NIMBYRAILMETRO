@@ -292,7 +292,7 @@ test("정밀 선로와 역 좌표의 저장본 일치", () => {
     );
 });
 
-import { diagramSegments, parallelPath, segmentKey, exitLanes, laneSpacing, stationPath } from "../geometry.mjs";
+import { jongnoLanes, diagramSegments, parallelPath, segmentKey, exitLanes, laneSpacing, stationPath } from "../geometry.mjs";
 test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선을 분리한다", () => {
   const edges = diagramSegments(data.lines);
   assert.deepEqual(
@@ -760,5 +760,28 @@ test("전체·지역별 병행 노선은 각 색을 유지하며 두 역 중심�
         }
       }
     }
+  }
+});
+
+test("서울에서 장신대까지 세 노선이 종로1가와 종로5가에서 꺾이지 않는다", () => {
+  const edges = diagramSegments(data.lines);
+  for (const zoom of [4, 16, 32]) {
+    const project = key => data.paths[key].map(([x, y]) => [x * zoom, y * zoom]);
+    const lanes = jongnoLanes(edges, project, 6.7);
+    const stops = ["장신대", "종로5가", "종로1가", "서울"];
+    const axes = new Set();
+    for (let i = 0; i < 3; i++) {
+      let prev;
+      for (let j = 1; j < stops.length; j++) {
+        const c = lanes.get(segmentKey(stops[j - 1], stops[j]))[i];
+        assert.equal(c.length, 2);
+        if (prev) assert.deepEqual(prev, c[0]);
+        const [[x, y], [u, v]] = c;
+        assert.ok(Math.abs(x + y - u - v) < 1e-8);
+        if (j === 1) axes.add(x + y);
+        prev = c[1];
+      }
+    }
+    assert.equal(axes.size, 3);
   }
 });
