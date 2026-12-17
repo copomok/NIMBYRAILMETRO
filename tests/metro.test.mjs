@@ -292,7 +292,7 @@ test("정밀 선로와 역 좌표의 저장본 일치", () => {
     );
 });
 
-import { diagramSegments, parallelPath, segmentKey } from "../geometry.mjs";
+import { diagramSegments, parallelPath, segmentKey, exitLanes, laneSpacing, stationPath } from "../geometry.mjs";
 test("공유 구간은 역방향과 중복 계통을 합치고 각 노선의 선을 분리한다", () => {
   const edges = diagramSegments(data.lines);
   assert.deepEqual(
@@ -734,4 +734,31 @@ test("시간표 기반 지선 방면은 유지하고 순환선 화살표는 제�
   for (const line of data.lines.filter(l => l.loop))
     for (const key of edges.keys()) assert.ok(!signs.has(line.name + key));
   assert.equal(diagramDirections(data.lines, edges, undefined).size, 0);
+});
+
+test("전체·지역별 병행 노선은 각 색을 유지하며 두 역 중심까지 45도 단위로 연결된다", () => {
+  const regions = new Set(data.lines.map(l => l.region));
+  for (const region of [null, ...regions]) {
+    const edges = diagramSegments(data.lines.filter(l => !region || l.region === region));
+    const lanes = exitLanes(edges, data.paths);
+    for (const [key, { names }] of edges) {
+      const shift = lanes.get(key) || 0, half = (names.length - 1) / 2;
+      if (!half && !shift) continue;
+      for (const zoom of [4, 20]) {
+        const path = data.paths[key].map(([x, y]) => [x * zoom, y * zoom]);
+        const spacing = laneSpacing(path, Math.abs(shift) + half, zoom === 4 ? 4.9 : 6.7);
+        const curves = names.map((_, i) => stationPath(path, (shift + i - half) * spacing));
+        assert.equal(new Set(curves.map(c => JSON.stringify(c))).size, names.length, key);
+        for (const c of curves) {
+          assert.deepEqual(c[0], path[0], key);
+          assert.deepEqual(c.at(-1), path.at(-1), key);
+          for (let i = 1; i < c.length; i++) {
+            const dx = c[i][0] - c[i - 1][0], dy = c[i][1] - c[i - 1][1];
+            assert.ok(Math.hypot(dx, dy) > 0, key);
+            assert.ok(Math.abs(Math.sin(4 * Math.atan2(dy, dx))) < 1e-7, key);
+          }
+        }
+      }
+    }
+  }
 });
