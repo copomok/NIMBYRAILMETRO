@@ -34,6 +34,7 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
+  jongnoLanes,
   stationPath,
   laneSpacing,
   diagramSegments,
@@ -1619,6 +1620,7 @@ function setupMap() {
       ctx.restore();
     }
     const strokes = [];
+    const corridor = jongnoLanes(edges, project, pitch);
     for (const [key, edge] of edges) {
       const { a, b, names } = edge;
       const [x, y] = xy(a),
@@ -1647,7 +1649,7 @@ function setupMap() {
           ? chosenEdges.has(name + key)
           : !focus || focus === name;
         const width = laneWidth;
-        const curve = stationPath(path, (shift + i - (names.length - 1) / 2) * spacing);
+        const curve = corridor.get(key)?.[i] ?? stationPath(path, (shift + i - (names.length - 1) / 2) * spacing);
         strokes.push({ name, curve, width, bright, signs:guides.get(name+key) });
       });
     }
