@@ -236,6 +236,12 @@ with sync_playwright() as p:
     click("노선도")
     assert "검색 경로" not in t.locator("main").inner_text()
     click("경로 검색")
+    assert t.locator(".journey b").all_text_contents()==["출발역","도착역"]
+    click("출발역")
+    pick("서울")
+    click("도착역")
+    pick("수원")
+    t.fill('input[type=time]','08:00')
     run()
     click('경로 검색')
     for v in ('첫차','막차','최소시간'):
@@ -384,8 +390,24 @@ with sync_playwright() as p:
         assert t.locator('nav .on').inner_text()=='노선도'
         assert t.locator('.od').inner_text().split()==(['천안','수원'] if first=='출발' else ['수원','천안'])
         snap("map-route-"+scheme+'result')
-        t.locator('.resultTabs').get_by_text('닫기').click()
+        # 새로고침 없이 이전 결과를 닫거나 탭만 옮겨 새 경로를 시작한다.
+        if first=='출발':
+            t.locator('.resultTabs').get_by_text('닫기').click()
+        else:
+            click('노선도')
         t.locator('canvas').wait_for()
+        t.locator('.mapTop .search').click()
+        pick('평택')
+        click('지도')
+        t.locator('.panelActions').get_by_text(first).click()
+        assert second+'역 선택' in t.locator('.mapTop').inner_text()
+        assert not t.locator('.summary').count()
+        t.locator('.mapTop .search').click()
+        pick('수원')
+        click('지도')
+        t.locator('.panelActions').get_by_text(second).click()
+        t.locator('.summary').wait_for()
+        assert t.locator('.od').inner_text().split()==(['평택','수원'] if first=='출발' else ['수원','평택'])
     print(len(list(out.glob('*.png'))),'screens',errors)
     assert not errors
     b.close()
