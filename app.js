@@ -184,7 +184,17 @@ const pick = (n) => {
   }
   setStop(target, n);
 };
+function clearJourney() {
+  from = to = via = "";
+  lastQuery = chosen = null;
+  results = [];
+  message = "";
+}
 function setStop(t, n) {
+  // 지도·역 상세에서 새로 고른 역에 이전 경로의 반대편 역을 붙이지 않는다.
+  // 검색 조건 편집은 기존 경로를 유지한다.
+  if (from && to && (page === 1 || page === "역" ||
+      (page === "검색" && tab === 0 && lastQuery))) clearJourney();
   requestId++;
   pending = false;
   message = "";
@@ -2456,8 +2466,7 @@ function summary() {
     }) +
     btn("닫기", () => {
       closeRouteMap();
-      chosen = null;
-      results = [];
+      clearJourney();
       go(tab);
     }) +
     "</div>" +
