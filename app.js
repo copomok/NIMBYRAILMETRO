@@ -34,7 +34,8 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
-  parallelPath,
+  stationPath,
+  laneSpacing,
   diagramSegments,
   diagramDirections,
   segmentKey,
@@ -1634,15 +1635,7 @@ function setupMap() {
       const shared = names.length > 1 || exits.has(key);
       const span = Math.abs(shift) + (names.length - 1) / 2;
       const path = project(key);
-      const shortest = Math.min(
-        ...path
-          .slice(1)
-          .map(([x, y], j) => Math.hypot(x - path[j][0], y - path[j][1])),
-      );
-      const spacing =
-        span && path.length > 2
-          ? Math.min(pitch, (0.95 * shortest) / span)
-          : pitch;
+      const spacing = laneSpacing(path, span, pitch);
       if (shared)
         for (const n of [a, b])
           radii.set(
@@ -1654,12 +1647,7 @@ function setupMap() {
           ? chosenEdges.has(name + key)
           : !focus || focus === name;
         const width = laneWidth;
-        const curve = parallelPath(
-          path,
-          (shift + i - (names.length - 1) / 2) * spacing,
-          services.get(a).size === 1,
-          services.get(b).size === 1,
-        );
+        const curve = stationPath(path, (shift + i - (names.length - 1) / 2) * spacing);
         strokes.push({ name, curve, width, bright, signs:guides.get(name+key) });
       });
     }

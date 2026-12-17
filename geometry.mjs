@@ -297,3 +297,26 @@ export function diagramDirections(lines, edges, db) {
   }
   return signs;
 }
+
+// 병행 선로의 간격은 구간마다 다르므로 양 끝을 역 중심에 맞춘다.
+// 45도 모서리의 평행 이동과 양 끝 접속에 필요한 길이를 함께 확보한다.
+export function laneSpacing(path, span, pitch) {
+  if (!span) return pitch;
+  const shortest = Math.min(
+    ...path.slice(1).map(([x, y], i) => Math.hypot(x - path[i][0], y - path[i][1])),
+  );
+  return Math.min(pitch, (shortest * 0.4) / span);
+}
+
+export function stationPath(path, offset) {
+  if (!offset) return path;
+  if (path.length === 2) return parallelPath(path, offset, true, true);
+  const curve = parallelPath(path, offset);
+  for (const [i, j] of [[0, 1], [path.length - 1, path.length - 2]]) {
+    const [x, y] = path[i], [u, v] = path[j];
+    const k = Math.abs(offset) / Math.hypot(u - x, v - y);
+    curve[i][0] += (u - x) * k;
+    curve[i][1] += (v - y) * k;
+  }
+  return [path[0], ...curve, path.at(-1)];
+}
