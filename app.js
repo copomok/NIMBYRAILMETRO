@@ -34,7 +34,7 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
-  jongnoLanes,
+  jongnoLanes, mercator, alongPath, mappedStops,
   stationPath,
   laneSpacing,
   diagramSegments,
@@ -111,9 +111,9 @@ document.onclick = (e) => {
   persistRide();
 };
 document.onchange = (e) => actions[e.target.dataset.change]?.(e.target.value);
-const minutes = () => {
+const minutes = (precise = false) => {
   let d = new Date();
-  return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+  return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 + (precise ? d.getMilliseconds() / 60000 : 0);
 };
 const now = () => service(minutes()),
   left = (t) => (t < now() ? "출발함" : Math.ceil(t - now()) + "분 후");
@@ -1008,6 +1008,7 @@ function gradeMark(t) {
 }
 let previousMap;
 function untrack() {
+  pickedTrip = "";
   tracking = null;
   if (previousMap) {
     ({ region, focus, selected, zoom, dx, dy, mapMode, showLive, highlight } =
@@ -1032,6 +1033,7 @@ function closeRouteMap() {
   highlight = false;
 }
 function resetMap() {
+  pickedTrip = "";
   bandLine = "";
   initialHub = "";
   zoom = 1;
@@ -1172,7 +1174,29 @@ function stationMenu(n) {
     );
   return `<div class="panelActions" role="group" aria-label="${esc(n)} 역 메뉴">${item("출발", "M5 19 19 5M7 5h12v12", () => setStop("출발", n))}${item("경유", "M3 12h18M12 3v18", () => setStop("경유", n))}${item("도착", "M19 5 5 19M17 19H5V7", () => setStop("도착", n))}${item("상세", "M4 12h.5M12 12h.5M20 12h.5", () => openStation(n, $(".arrivals").dataset.line))}</div>`;
 }
+let pickedTrip = "";
+function mapTrainPanel(t) {
+  return `<section class="panel trainCard" aria-label="선택한 열차">
+    <div>${tag(t.line)} <b>${esc(t.dest)}행</b> ${grade(t)}
+    ${btn("닫기", () => { pickedTrip = ""; render(); })}</div>
+    <strong>${esc(t.s[0].n)} ${clock(t.s[0].d)} → ${esc(t.dest)} ${clock(t.s.at(-1).a)}</strong>
+    <p class="trainProgress" aria-live="polite"></p>
+    <small>${mapMode === "지리" ? "시간표·역 좌표 기반 추정" : "시간표 기반 추정"} · 편성 ${t.svc + 1} · ${t.s.length}개 역 ${t.delay ? "· " + t.delay + "분 지연" : ""}</small>
+    ${btn("전체 정차역과 시간표 ›", () => openTrain(t, position(t, now())?.i ?? 0), "chip")}</section>`;
+}
+const stopPaths = new WeakMap();
+function stopPath(t, i) {
+  const line = lines[t.line];
+  if (!stopPaths.has(line)) stopPaths.set(line, new Map());
+  const cache = stopPaths.get(line);
+  const pair = [t.s[i].n, t.s[i + 1].n];
+  const key = JSON.stringify(pair);
+  if (!cache.has(key)) cache.set(key, mappedStops(line, ...pair));
+  return cache.get(key);
+}
 function mapPage() {
+  const trip = pickedTrip && db?.trips.find(t => t.id === pickedTrip);
+  if (!trip || !showLive || !position(trip, now())) pickedTrip = "";
   const hint = pending ? "경로 검색 중…" :
     from && !to ? esc(from) + " 출발 · 도착역 선택" :
     to && !from ? esc(to) + " 도착 · 출발역 선택" :
@@ -1214,6 +1238,7 @@ function mapPage() {
     }) +
     "</div>" +
     '<div class=mapStage><canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
+    (mapMode === "지리" ? '<div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://github.com/southkorea/southkorea-maps" target="_blank" rel="noopener">통계청 2013</a></div>' : "") +
     (selected ? stationMenu(selected) : "") +
     "</div>" +
     row(
@@ -1232,10 +1257,10 @@ function mapPage() {
     ) +
     "<small>" +
     (mapMode === "지리"
-      ? "회색 선은 레일링크 전체 선로(기차 포함) · 색상 점은 전철 계통 확인 역"
+      ? "회색은 기차 포함 전체 선로 · 점선과 열차 위치는 역 좌표 기반 추정"
       : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
-    " · 노선 선택 시 사각형은 급행 정차 · 원형 열차 아이콘은 직전 정차역</small>" +
-    (selected ? stationPanel(selected) : "")
+    " · 노선 선택 시 사각형은 급행 정차 · 열차를 눌러 시간표 기반 운행 구간 확인</small>" +
+    (pickedTrip ? mapTrainPanel(trip) : selected ? stationPanel(selected) : "")
   );
 }
 // 캔버스 중심 기준 좌표로 확대 전 기준점을 새 손가락 중심에 맞춘다.
@@ -1251,14 +1276,85 @@ function matchedStop(n) {
   const match = stations[n].game;
   return match && (!focus || match.lines.includes(focus)) ? match : null;
 }
-let tracks, loadingTracks;
+let areas, loadingAreas;
+const tiles = new Map();
+function drawBasemap(ctx, project, z, w, h, dark) {
+  if (!loadingAreas) loadingAreas = load("basemap").then(data => {
+    areas = data.areas.map(([name, ring]) => [name, ring.map(mercator)]);
+    refreshTiles();
+  }).catch(() => { loadingAreas = null; });
+  ctx.save();
+  ctx.fillStyle = dark ? "#152e44" : "#c7e6f5";
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = dark ? "#47576a" : "#bdc9c1";
+  ctx.lineWidth = 0.8;
+  ctx.font = "12px system-ui";
+  ctx.textAlign = "center";
+  for (const [name, ring] of areas || []) {
+    const points = ring.map(project);
+    const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+    const a = Math.min(...xs), b = Math.max(...xs), u = Math.min(...ys), v = Math.max(...ys);
+    if (a > w || b < 0 || u > h || v < 0) continue;
+    ctx.beginPath();
+    for (const p of points) ctx.lineTo(...p);
+    ctx.closePath();
+    ctx.fillStyle = dark ? "#202f37" : "#f1f4eb";
+    ctx.fill();
+    ctx.stroke();
+    if (b - a > 85 && v - u > 42) {
+      ctx.fillStyle = dark ? "#90a7ad" : "#718587";
+      ctx.fillText(name, (a + b) / 2, (u + v) / 2);
+    }
+  }
+  const level = Math.max(1, Math.min(18, Math.round(Math.log2(z * 360 / 256))));
+  const count = 2 ** level, size = 360 * z / count;
+  const [left, top] = project([-180, -180]);
+  if (dark) ctx.filter = "invert(1) hue-rotate(180deg) brightness(0.8)";
+  let drawn = 0;
+  for (let x = Math.max(0, Math.floor(-left / size)); x < count && left + x * size < w; x++)
+    for (let y = Math.max(0, Math.floor(-top / size)); y < count && top + y * size < h; y++) {
+      const key = level + "/" + x + "/" + y;
+      let img = tiles.get(key);
+      if (!img && navigator.onLine) {
+        img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = refreshTiles;
+        img.onerror = () => { img.failed = true; };
+        img.src = "https://tile.openstreetmap.org/" + key + ".png";
+        tiles.set(key, img);
+        if (tiles.size > 100) tiles.delete(tiles.keys().next().value);
+      }
+      if (img?.naturalWidth) {
+        ctx.drawImage(img, left + x * size, top + y * size, size + 0.5, size + 0.5);
+        drawn++;
+      }
+    }
+  ctx.restore();
+  const source = $(".mapCredit");
+  source.dataset.tiles = drawn;
+  source.querySelector("span").textContent = drawn ? "" : "간략 지도 · ";
+}
+let tileFrame;
+function refreshTiles() {
+  if (tileFrame) return;
+  tileFrame = requestAnimationFrame(() => {
+    tileFrame = null;
+    if (page === 1 && mapMode === "지리" && $("canvas")) draw();
+  });
+}
+window.addEventListener("online", () => {
+  for (const [key, img] of tiles) if (img.failed) tiles.delete(key);
+  refreshTiles();
+});
+let tracks, loadingTracks, shapes;
 function loadTracks() {
   if (tracks || loadingTracks) return;
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
+      shapes = payload.shapes;
       tracks = payload.geometry.map((path) => {
-        const points = path.map(([x, y]) => [x, -y * 1.26]);
+        const points = path.map(mercator);
         const xs = points.map((p) => p[0]),
           ys = points.map((p) => p[1]);
         return {
@@ -1431,7 +1527,7 @@ function setupMap() {
         const [x, y] = geo
           ? (matchedStop(n)?.xy ?? stations[n].xy)
           : data.layout[n];
-        pts[n] ??= geo ? [x, -y * 1.26] : [x, y];
+        pts[n] ??= geo ? mercator([x, y]) : [x, y];
       });
     }
   const guides = geo ? new Map() : diagramDirections(ls, edges, db);
@@ -1487,7 +1583,7 @@ function setupMap() {
         if (t.cls) for (const p of t.s) express.add(p.n);
   let hit = [],
     labels = [],
-    background,
+    trainHits = [],
     paintLive = () => {};
   draw = () => {
     const w = c.clientWidth,
@@ -1533,6 +1629,7 @@ function setupMap() {
     hit = [];
     ctx.lineJoin = geo ? "round" : "miter";
     ctx.lineCap = "round";
+    if (geo) drawBasemap(ctx, projectPoint, z, w, h, document.documentElement.dataset.theme === "다크");
     if (geo && tracks) {
       let visible = 0;
       const tx = w / 2 + dx - center[0] * z,
@@ -1576,8 +1673,16 @@ function setupMap() {
     const radii = new Map(),
       avoid = new Set();
     const cellKey = (x, y) => Math.floor(x / 3) + Math.floor(y / 3) * 10000;
+    const picked = pickedTrip && db?.trips.find(t => t.id === pickedTrip);
     const chosenEdges = new Set();
-    if (highlight && chosen && !geo)
+    if (picked) {
+      for (let i = 0; i < picked.s.length - 1; i++) {
+        const names = stopPath(picked, i);
+        for (let j = 1; j < names.length; j++)
+          chosenEdges.add(picked.line + segmentKey(names[j - 1], names[j]));
+      }
+    }
+    if (!picked && highlight && chosen && !geo)
       for (const leg of chosen) {
         const path = sections(
           lines[leg.line],
@@ -1621,6 +1726,52 @@ function setupMap() {
     }
     const strokes = [];
     const corridor = jongnoLanes(edges, project, pitch);
+    const curves = new Map();
+    function edgeCurve(name, key, path, spacing) {
+      const id = name + key;
+      if (!curves.has(id)) {
+        const names = edges.get(key).names;
+        const i = names.indexOf(name);
+        const shift = exits.get(key) || 0;
+        const half = (names.length - 1) / 2;
+        path ??= project(key);
+        spacing ??= laneSpacing(path, Math.abs(shift) + half, pitch);
+        curves.set(id, corridor.get(key)?.[i] ??
+          stationPath(path, (shift + i - half) * spacing));
+      }
+      return curves.get(id);
+    }
+    const journeys = new Map();
+    function runPath(t, index) {
+      const id = t.id + ":" + index;
+      if (journeys.has(id)) return journeys.get(id);
+      const stops = stopPath(t, index);
+      const path = [];
+      for (let j = 1; j < stops.length; j++) {
+        const a = stops[j - 1], b = stops[j];
+        if (!pts[a] || !pts[b]) return [];
+        const key = segmentKey(a, b);
+        if (geo) {
+          if (!path.length) path.push(xy(a));
+          const shape = shapes?.[JSON.stringify([t.line, ...[a, b].sort()])];
+          if (shape) {
+            const [id, start, end] = shape;
+            const from = a < b ? start : end, to = a < b ? end : start;
+            for (let k = from; k !== to; k += Math.sign(to - from))
+              path.push(projectPoint(tracks[id].points[k]));
+            path.push(projectPoint(tracks[id].points[to]));
+          }
+          path.push(xy(b));
+        } else {
+          const edge = edges.get(key);
+          if (!edge?.names.includes(t.line)) return [];
+          const part = edgeCurve(t.line, key);
+          path.push(...(edge.a === a ? part : [...part].reverse()));
+        }
+      }
+      journeys.set(id, path);
+      return path;
+    }
     for (const [key, edge] of edges) {
       const { a, b, names } = edge;
       const [x, y] = xy(a),
@@ -1645,11 +1796,11 @@ function setupMap() {
             Math.max(radii.get(n) || 0, span * spacing + laneWidth * 0.5),
           );
       names.forEach((name, i) => {
-        const bright = highlight
+        const bright = picked || highlight
           ? chosenEdges.has(name + key)
           : !focus || focus === name;
         const width = laneWidth;
-        const curve = corridor.get(key)?.[i] ?? stationPath(path, (shift + i - (names.length - 1) / 2) * spacing);
+        const curve = edgeCurve(name, key, path, spacing);
         strokes.push({ name, curve, width, bright, signs:guides.get(name+key) });
       });
     }
@@ -1671,6 +1822,17 @@ function setupMap() {
       }
     }
     ctx.globalAlpha = 1;
+    if (geo && picked) {
+      ctx.save();
+      ctx.strokeStyle = lines[picked.line].color;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([7, 5]);
+      for (let i = 0; i < picked.s.length - 1; i++) {
+        const path = runPath(picked, i);
+        if (path.length) trace(path);
+      }
+      ctx.restore();
+    }
     const directions = [];
     if (!geo && detail)
       for (const { name, curve, bright, signs } of strokes) {
@@ -2154,38 +2316,71 @@ function setupMap() {
       });
     labels.push(...badges.filter((badge) => badge[3]));
     if (!showLive) return;
-    background = ctx.getImageData(0, 0, c.width, c.height);
+    const background = document.createElement("canvas");
+    background.width = c.width;
+    background.height = c.height;
+    background.getContext("2d").drawImage(c, 0, 0);
+    let activeUntil = 0, activeTrips = [];
     paintLive = () => {
-      if (!showLive) return;
-      ctx.putImageData(background, 0, 0);
-      for (const l of ls)
-        if (!focus || l.name === focus)
+      if (!showLive || !c.isConnected) return;
+      const time = service(minutes(true));
+      if (time >= activeUntil || time < activeUntil - 1 / 12) {
+        activeUntil = time + 1 / 12;
+        activeTrips = [];
+        for (const l of ls) {
+          if (focus && l.name !== focus) continue;
           for (const t of db?.byLine.get(l.name) || []) {
             if (tracking && tracking !== t.id) continue;
-            const p = position(t, now());
-            if (!p || !pts[p.n]) continue;
-            const [x, y] = xy(p.n);
-            if (x < -10 || y < -10 || x > w + 10 || y > h + 10) continue;
-            ctx.save();
-            ctx.translate(x, y);
-            ctx.fillStyle = ink;
-            ctx.strokeStyle = paper;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.arc(0, 0, 9, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.roundRect(-4, -5, 8, 9, 2);
-            ctx.moveTo(-4, 0);
-            ctx.lineTo(4, 0);
-            ctx.moveTo(-2, 4);
-            ctx.lineTo(-4, 6);
-            ctx.moveTo(2, 4);
-            ctx.lineTo(4, 6);
-            ctx.stroke();
-            ctx.restore();
+            if (time >= t.s.at(-1).a || activeUntil < t.s[0].a) continue;
+            if (windows.length && blockedDuring(l, t, windows)) continue;
+            activeTrips.push(t);
           }
+        }
+        if (pickedTrip) activeTrips.sort((a,b) => Number(a.id === pickedTrip) - Number(b.id === pickedTrip));
+      }
+      ctx.drawImage(background, 0, 0, w, h);
+      trainHits = [];
+      for (const t of activeTrips) {
+        const p = position(t, time);
+        if (!p || !pts[p.n]) continue;
+        const stop = t.s[p.i], next = t.s[p.i + 1];
+        const path = runPath(t, p.i);
+        const point = alongPath(path, stop.d, next.a, time) ??
+          (time <= stop.d ? xy(p.n) : null);
+        if (pickedTrip === t.id) {
+          const status = $(".trainProgress");
+          const text = p.state === "정차" ? p.n + " 정차 중" :
+            p.n + " → " + p.next + " · " + clock(next.a) + " 도착 예정";
+          if (status && status.textContent !== text) status.textContent = text;
+        }
+        if (!point) continue;
+        const [x, y] = point;
+        if (x < -16 || y < -16 || x > w + 16 || y > h + 16) continue;
+        trainHits.push([t, x, y]);
+        const color = lines[t.line].color;
+        ctx.save();
+        ctx.translate(x, y);
+        if (pickedTrip && pickedTrip !== t.id) ctx.globalAlpha = 0.28;
+        if (pickedTrip === t.id) ctx.scale(1.45, 1.45);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = contrast(color);
+        ctx.beginPath();
+        ctx.roundRect(-4, -5, 8, 9, 2);
+        ctx.moveTo(-4, 0);
+        ctx.lineTo(4, 0);
+        ctx.moveTo(-2, 4);
+        ctx.lineTo(-4, 6);
+        ctx.moveTo(2, 4);
+        ctx.lineTo(4, 6);
+        ctx.stroke();
+        ctx.restore();
+      }
     };
     paintLive();
     c.refresh = paintLive;
@@ -2237,6 +2432,27 @@ function setupMap() {
     const dist = Math.hypot(dx - drag[2], dy - drag[3]);
     drag = null;
     if (dist > 5) return;
+    const distance = ([, x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY);
+    const marker = trainHits.filter(m => distance(m) <= 15).sort((a, b) => distance(a) - distance(b))[0];
+    if (marker) {
+      if (selected) initialHub = selected;
+      selected = bandLine = "";
+      pickedTrip = marker[0].id;
+      render();
+      const panel = $(".trainCard");
+      if (panel) {
+        const bottom = panel.getBoundingClientRect().top - $("canvas").getBoundingClientRect().top;
+        if (marker[2] > bottom - 28) {
+          dy += bottom - 28 - marker[2];
+          draw();
+        }
+      }
+      return;
+    }
+    if (pickedTrip) {
+      pickedTrip = "";
+      return render();
+    }
     const near = ([, x, y, rx, ry]) =>
         Math.hypot(
           Math.max(0, Math.abs(x - e.offsetX) - rx),
@@ -3184,7 +3400,7 @@ setInterval(() => {
     scrollTo(0, y);
   }
   if (page === 1 && selected) refreshPanelArrivals();
-  if (page === 1 && showLive) $("canvas")?.refresh();
+
   if (
     page === "안내" ||
     (page === 3 && !liveList && !main.contains(document.activeElement)) ||
@@ -3192,6 +3408,19 @@ setInterval(() => {
   )
     render();
 }, 5000);
+setInterval(() => {
+  if (page !== 1 || !showLive || document.hidden) return;
+  if (pickedTrip) {
+    const t = db?.trips.find(t => t.id === pickedTrip);
+    if (!t || !position(t, now())) {
+      pickedTrip = "";
+      render();
+      notify("선택한 열차의 운행이 끝났습니다.");
+      return;
+    }
+  }
+  $("canvas")?.refresh?.();
+}, 500);
 if ("serviceWorker" in navigator)
   navigator.serviceWorker
     .register("./sw.js", { scope: "./", updateViaCache: "none" })

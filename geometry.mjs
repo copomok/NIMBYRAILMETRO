@@ -366,3 +366,35 @@ export function jongnoLanes(edges, project, pitch) {
   }
   return lanes;
 }
+
+// Web Mercator를 경도와 동일한 단위로 투영한다.
+export function mercator([lon, lat]) {
+  return [lon, -Math.asinh(Math.tan(lat * Math.PI / 180)) * 180 / Math.PI];
+}
+
+// 시간표상 정차 중에는 이동하지 않고, 출발 후에는 선분 길이에 비례해 이동한다.
+export function alongPath(path, start, end, time) {
+  if (!path.length) return null;
+  if (time <= start) return path[0];
+  if (time >= end) return path.at(-1);
+  const lengths = [];
+  let total = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [x, y] = path[i - 1];
+    lengths.push(Math.hypot(path[i][0] - x, path[i][1] - y));
+    total += lengths.at(-1);
+  }
+  let distance = total * (time - start) / (end - start);
+  for (const [i, length] of lengths.entries()) {
+    if (length && distance <= length)
+      return path[i].map((v, j) => v + (path[i + 1][j] - v) * distance / length);
+    distance -= length;
+  }
+  return path.at(-1);
+}
+
+// 순환선은 역 쌍만으로 양방향의 우회 경로가 모두 성립하므로 인접 정차를 먼저 확인한다.
+export function mappedStops(line, a, b) {
+  if (line.loop && line.routes.some(r => crosses(r.stations, a, b))) return [a, b];
+  return sections(line, [a, b]);
+}

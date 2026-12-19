@@ -2343,3 +2343,18 @@ dialog.railDetail {
 .railDetail p {
   padding: 16px;
 }
+
+.mapCredit {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  font-size: .7rem;
+  background: var(--paper);
+  padding: 3px 6px;
+}
+.mapCredit a { color: var(--blue); }
+.trainCard { padding: 8px 16px 14px; }
+.trainCard > div { display: flex; align-items: center; gap: 8px; }
+.trainCard > div button { margin-left: auto; }
+.trainCard p { color: var(--blue); margin: 6px 0; }
+.trainCard small { display: block; margin-bottom: 8px; }

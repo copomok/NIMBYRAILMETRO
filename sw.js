@@ -1,5 +1,5 @@
 // 기존 앱이 Cache Storage의 다른 캐시를 지우므로 독립 DB에 원자적으로 보관.
-const version = "2026121408";
+const version = "2026121409";
 const assets = [
   "./",
   "index.html",
@@ -16,6 +16,7 @@ const assets = [
   "geometry.mjs",
   "network.json",
   "tracks.json",
+  "basemap.json",
   "services.json",
 ];
 const store = new Promise((resolve, reject) => {
@@ -76,4 +77,4 @@ self.onfetch = (e) => {
     })(),
   );
 };
-// build: 0bb106281be73c874628f3a710a12df768ab42e5e3199932f038e9ba0ed897e0
+// build: 6bbc6f74009c2768c1178c4b30b9e9c7f7fe967778348fbb654c226c4f92cb26
