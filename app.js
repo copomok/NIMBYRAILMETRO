@@ -225,7 +225,7 @@ function star(key, compact = false) {
       ? (on ? "★" : "☆") +
           "<span class=sr>" +
           esc(key.split("|").at(-1)) +
-          " 방면 " +
+          (key.split("|").length > 2 ? " 방면 " : " ") +
           (on ? "저장 해제" : "저장") +
           "</span>"
       : on
@@ -659,6 +659,7 @@ function render() {
   }
   refreshPanelArrivals();
   if ($("canvas")) setupMap();
+  setupSheet();
   const activeSign = $(".lineChoices [aria-pressed=true]");
   if (activeSign) {
     const rail = activeSign.parentElement;
@@ -1033,6 +1034,7 @@ function closeRouteMap() {
   highlight = false;
 }
 function resetMap() {
+  sheetOpen = false;
   pickedTrip = "";
   bandLine = "";
   initialHub = "";
@@ -1078,6 +1080,10 @@ function togglePanelMode() {
 function refreshPanelArrivals() {
   const board = $(".panel .arrivals");
   if (!board) return;
+  queueMicrotask(() => {
+    const head = board.closest(".sheetSummary");
+    if (head?.isConnected) head.parentElement.style.setProperty("--summary", head.offsetHeight + 1 + "px");
+  });
   if (!db) {
     board.textContent = "시간표 조회 중…";
     return;
@@ -1125,12 +1131,136 @@ function refreshPanelArrivals() {
   });
 }
 function clearMapStation() {
+  sheetOpen = false;
   if (!selected) return;
   initialHub = selected;
   selected = bandLine = "";
   $(".panelActions")?.remove();
   $(".panel")?.remove();
   draw();
+}
+let sheetOpen = false;
+function sheetContent(n, name) {
+  const s = stations[n];
+  return `<div class="sheetTools">
+    ${btn("출발", () => setStop("출발", n))}
+    ${btn("도착", () => setStop("도착", n))}
+    ${btn("시간표", () => {
+      station = n;
+      preferredLine = name;
+      showTable(name, boardsAt(n).get(name)?.keys().next().value || "");
+    })}
+    ${star("역|" + n, true)}
+  </div>
+  <div class="sheetLinks">
+    ${btn("<span class=sheetTags>" + tags(n) + "</span><strong>모든 노선 도착 정보 ›</strong>", () => openStation(n, name))}
+    ${s.railStop ? btn(icon(3) + "<strong>레일링크 기차역 정보 ›</strong>", () => openRailLink(n)) : ""}
+  </div>
+  <section class="sheetInfo"><h2>역 위치</h2>
+    <div class="stationPreview" data-color="${lines[name].color}">
+      <div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · 통계청 2013</div>
+    </div>
+    ${stationLocation(n, s)}
+    <h2>승강장 정보</h2>
+    <div class="platformNos">${s.platforms?.map(k => "<b>" + esc(k) + "</b>").join("") || "정보 미제공"}</div>
+    <p>출입구 및 빠른 하차 위치 정보 미제공</p>
+    ${btn("주변 역 보기 ›", () => { prefs.near = n; save(); go("근처"); }, "chip")}
+  </section>`;
+}
+function stationPreview() {
+  const host = $(".stationPreview");
+  if (!sheetOpen || !host || !selected) return;
+  const canvas = host.querySelector("canvas") || document.createElement("canvas");
+  if (!canvas.isConnected) host.prepend(canvas);
+  const w = host.clientWidth, h = host.clientHeight;
+  if (!w || !h) return;
+  const ctx = canvas.getContext("2d");
+  canvas.width = w * devicePixelRatio;
+  canvas.height = h * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const [x,y] = mercator(stations[selected].game?.xy ?? stations[selected].xy);
+  const z = 256 * 2 ** 13 / 360;
+  const project = ([u,v]) => [w/2 + (u-x)*z, h/2 + (v-y)*z];
+  drawBasemap(ctx, project, z, w, h, document.documentElement.dataset.theme === "다크");
+  ctx.translate(w/2, h/2);
+  ctx.fillStyle = host.dataset.color;
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, 2*Math.PI);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = "bold 14px system-ui";
+  ctx.textAlign = "center";
+  ctx.strokeText(selected, 0, -16);
+  ctx.fillStyle = "#182037";
+  ctx.fillText(selected, 0, -16);
+}
+
+function expandStation(open) {
+  const sheet = $(".stationSheet");
+  if (!sheet) return;
+  const body = sheet.querySelector(".sheetBody");
+  if (open && !body.childElementCount) {
+    recent(selected);
+    body.innerHTML = sheetContent(selected, $(".arrivals").dataset.line);
+  }
+  sheetOpen = open;
+  sheet.scrollTop = 0;
+  sheet.classList.toggle("expanded", open);
+  if (!open) sheet.style.setProperty("--summary", sheet.querySelector(".sheetSummary").offsetHeight + 1 + "px");
+  body.inert = !open;
+  const handle = sheet.querySelector(".sheetGrip");
+  handle.setAttribute("aria-expanded", String(open));
+  handle.setAttribute("aria-label", open ? "역 상세 접기" : "역 상세 펼치기");
+  sheet.style.height = "";
+  if (open) stationPreview();
+}
+function setupSheet() {
+  const sheet = $(".stationSheet");
+  if (!sheet) return;
+  const head = sheet.querySelector(".sheetSummary");
+  const handle = sheet.querySelector(".sheetGrip");
+  sheet.style.setProperty("--summary", head.offsetHeight + 1 + "px");
+  if (sheetOpen) expandStation(true);
+  handle.onclick = () => expandStation(!sheetOpen);
+  let drag, moved = false;
+  head.onpointerdown = e => {
+    if (!e.isPrimary || sheet.scrollTop > 0) return;
+    if (e.pointerType === "mouse" && e.target.closest("button") && e.target !== handle) return;
+    moved = false;
+    e.target.setPointerCapture(e.pointerId);
+    drag = { y:e.clientY, x:e.clientX, height:sheet.offsetHeight, open:sheetOpen };
+  };
+  head.onpointermove = e => {
+    if (!drag) return;
+    const delta = drag.y - e.clientY;
+    if (!moved && Math.abs(delta) < 6) return;
+    if (!moved && Math.abs(e.clientX - drag.x) > Math.abs(delta)) {
+      drag = null;
+      return;
+    }
+    if (!moved) {
+      head.setPointerCapture(e.pointerId);
+      sheet.classList.add("dragging");
+      if (!sheetOpen) expandStation(true);
+      moved = true;
+    }
+    sheet.style.height = Math.max(head.offsetHeight, drag.height + delta) + "px";
+  };
+  head.onpointerup = head.onpointercancel = e => {
+    if (drag && moved) {
+      sheet.classList.remove("dragging");
+      const delta = drag.y - e.clientY;
+      expandStation(e.type === "pointercancel" || Math.abs(delta) < 30 ? drag.open : delta > 0);
+    }
+    drag = null;
+  };
+  head.addEventListener("click", e => {
+    if (moved && e.detail) { e.stopPropagation(); e.preventDefault(); }
+    moved = false;
+  }, true);
+  sheet.onkeydown = e => { if (e.key === "Escape") expandStation(false); };
 }
 function stationPanel(n) {
   const choices = stations[n].lines.filter(
@@ -1157,13 +1287,15 @@ function stationPanel(n) {
     return '<div class="neighbors">' + links + "</div>";
   });
   const tabs = choices.map((k) => lineSign(k, k === name)).join("");
-  return `<section class=panel aria-label="선택한 역">
+  return `<section class="panel stationSheet" aria-label="선택한 역">
+ <div class="sheetSummary">
+ <button class="sheetGrip" aria-label="역 상세 펼치기" aria-expanded="false"></button>
  <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div><button class="panelMode" aria-pressed="${panelPosition}" aria-label="시간표 기반 현위치 표시" data-act="${bind(togglePanelMode)}"><span class="sourceLabel">${panelPosition ? "현위치" : "시간표"}</span></button>
  <button aria-label="도착 정보 새로고침" data-act="${bind(refreshPanelArrivals)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10a10 10 0 0 1 19-2l-1-5m1 5-5-1M22 14a10 10 0 0 1-19 2l1 5m-1-5 5 1"/></svg></button>
  <button aria-label="닫기" data-act="${bind(clearMapStation)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4 4 20"/></svg></button></div>
  <div class=stationBand style="--rail:${l.color};--railText:${contrast(l.color)}">${nav[0]}<b>${esc(n)}</b>${nav[1]}</div>
  <div class="duo arrivals" data-line="${esc(name)}" aria-label="방면별 다음 열차"></div>
- ${mapMode === "지리" ? "<small>" + (matchedStop(n) ? "인게임 정차 순서와 역 ID 확인" : "역 DB 좌표 · 계통 대조 미확인") + "</small>" : ""}
+ </div><div class="sheetBody" inert></div>
  </section>`;
 }
 function stationMenu(n) {
@@ -1172,7 +1304,7 @@ function stationMenu(n) {
       `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>${label}`,
       action,
     );
-  return `<div class="panelActions" role="group" aria-label="${esc(n)} 역 메뉴">${item("출발", "M5 19 19 5M7 5h12v12", () => setStop("출발", n))}${item("경유", "M3 12h18M12 3v18", () => setStop("경유", n))}${item("도착", "M19 5 5 19M17 19H5V7", () => setStop("도착", n))}${item("상세", "M4 12h.5M12 12h.5M20 12h.5", () => openStation(n, $(".arrivals").dataset.line))}</div>`;
+  return `<div class="panelActions" role="group" aria-label="${esc(n)} 역 메뉴">${item("출발", "M5 19 19 5M7 5h12v12", () => setStop("출발", n))}${item("경유", "M3 12h18M12 3v18", () => setStop("경유", n))}${item("도착", "M19 5 5 19M17 19H5V7", () => setStop("도착", n))}${item("상세", "M4 12h.5M12 12h.5M20 12h.5", () => expandStation(true))}</div>`;
 }
 let pickedTrip = "";
 function mapTrainPanel(t) {
@@ -1330,7 +1462,7 @@ function drawBasemap(ctx, project, z, w, h, dark) {
       }
     }
   ctx.restore();
-  const source = $(".mapCredit");
+  const source = ctx.canvas.parentElement.querySelector(".mapCredit");
   source.dataset.tiles = drawn;
   source.querySelector("span").textContent = drawn ? "" : "간략 지도 · ";
 }
@@ -1339,6 +1471,7 @@ function refreshTiles() {
   if (tileFrame) return;
   tileFrame = requestAnimationFrame(() => {
     tileFrame = null;
+    stationPreview();
     if (page === 1 && mapMode === "지리" && $("canvas")) draw();
   });
 }
@@ -1822,17 +1955,6 @@ function setupMap() {
       }
     }
     ctx.globalAlpha = 1;
-    if (geo && picked) {
-      ctx.save();
-      ctx.strokeStyle = lines[picked.line].color;
-      ctx.lineWidth = 4;
-      ctx.setLineDash([7, 5]);
-      for (let i = 0; i < picked.s.length - 1; i++) {
-        const path = runPath(picked, i);
-        if (path.length) trace(path);
-      }
-      ctx.restore();
-    }
     const directions = [];
     if (!geo && detail)
       for (const { name, curve, bright, signs } of strokes) {
@@ -2316,6 +2438,58 @@ function setupMap() {
       });
     labels.push(...badges.filter((badge) => badge[3]));
     if (!showLive) return;
+    // 지도와 역 라벨 위에 선택한 방향의 운행만 다시 그린다.
+    if (picked) {
+      const color = lines[picked.line].color;
+      ctx.save();
+      ctx.globalAlpha = geo ? .48 : .65;
+      ctx.fillStyle = paper;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+      ctx.lineJoin = "round";
+      const paths = picked.s.slice(1).map((_, i) => runPath(picked, i)).filter(p => p.length);
+      for (const [width, stroke] of [[12, paper], [8, color]]) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = stroke;
+        for (const path of paths) trace(path);
+      }
+      if (geo) {
+        ctx.setLineDash([5, 7]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "white";
+        for (const path of paths) trace(path);
+        ctx.setLineDash([]);
+      }
+      let last;
+      for (const [i, stop] of picked.s.entries()) {
+        const path = i ? runPath(picked, i - 1) : runPath(picked, 0);
+        const [x,y] = path.at(i ? -1 : 0) || xy(stop.n);
+        const terminal = !i || i === picked.s.length - 1;
+        if (!terminal && last && Math.hypot(last[0]-x,last[1]-y) < 15) continue;
+        last = [x,y];
+        ctx.beginPath();
+        ctx.arc(x,y,terminal ? 7 : 3.5,0,Math.PI*2);
+        ctx.lineWidth = terminal ? 3 : 2;
+        ctx.fillStyle = "white";
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        if (terminal) {
+          ctx.font = "bold 13px system-ui";
+          ctx.textAlign = "center";
+          const label = (i ? "종착 " : "출발 ") + stop.n;
+          const half = ctx.measureText(label).width/2 + 6;
+          const cx = Math.min(w-half,Math.max(half,x));
+          const cy = y < 36 ? y+27 : y-15;
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = paper;
+          ctx.strokeText(label,cx,cy);
+          ctx.fillStyle = ink;
+          ctx.fillText(label,cx,cy);
+        }
+      }
+      ctx.restore();
+    }
     const background = document.createElement("canvas");
     background.width = c.width;
     background.height = c.height;
@@ -2330,13 +2504,13 @@ function setupMap() {
         for (const l of ls) {
           if (focus && l.name !== focus) continue;
           for (const t of db?.byLine.get(l.name) || []) {
-            if (tracking && tracking !== t.id) continue;
+            if ((picked && picked.id !== t.id) || (tracking && tracking !== t.id)) continue;
             if (time >= t.s.at(-1).a || activeUntil < t.s[0].a) continue;
             if (windows.length && blockedDuring(l, t, windows)) continue;
             activeTrips.push(t);
           }
         }
-        if (pickedTrip) activeTrips.sort((a,b) => Number(a.id === pickedTrip) - Number(b.id === pickedTrip));
+
       }
       ctx.drawImage(background, 0, 0, w, h);
       trainHits = [];
@@ -2360,7 +2534,7 @@ function setupMap() {
         const color = lines[t.line].color;
         ctx.save();
         ctx.translate(x, y);
-        if (pickedTrip && pickedTrip !== t.id) ctx.globalAlpha = 0.28;
+
         if (pickedTrip === t.id) ctx.scale(1.45, 1.45);
         ctx.fillStyle = color;
         ctx.strokeStyle = "white";
@@ -2435,6 +2609,7 @@ function setupMap() {
     const distance = ([, x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY);
     const marker = trainHits.filter(m => distance(m) <= 15).sort((a, b) => distance(a) - distance(b))[0];
     if (marker) {
+      sheetOpen = false;
       if (selected) initialHub = selected;
       selected = bandLine = "";
       pickedTrip = marker[0].id;
@@ -2471,6 +2646,7 @@ function setupMap() {
     if (!station) return clearMapStation();
     if (station !== selected) {
       bandLine = "";
+      sheetOpen = false;
       selected = station;
       dx = dy = 0;
       render();
