@@ -209,6 +209,29 @@ with sync_playwright() as p:
     assert t.locator('.stationBand button').all_text_contents()==['곡정 ›']
     snap('terminal-panel')
     t.locator('.panelActions').get_by_text('상세').click()
+    t.locator(".stationSheet.expanded").wait_for()
+    t.wait_for_timeout(350)
+    snap("station-detail-sheet")
+    session = t.context.new_cdp_session(t)
+    def swipe_sheet(distance):
+        rect = t.locator(".sheetGrip").bounding_box()
+        for i in range(9):
+            session.send("Input.dispatchTouchEvent", {
+                "type": "touchMove" if i else "touchStart",
+                "touchPoints": [{"x": rect["width"]/2, "y": rect["y"]+10+distance*i/8}]
+            })
+        session.send("Input.dispatchTouchEvent", {"type":"touchEnd", "touchPoints":[]})
+        t.wait_for_timeout(350)
+    swipe_sheet(150)
+    assert not t.locator(".stationSheet.expanded").count()
+    swipe_sheet(-150)
+    t.locator(".stationSheet.expanded").wait_for()
+    t.locator(".sheetTools").get_by_text("시간표", exact=True).click()
+    t.locator(".schedule").wait_for()
+    t.locator(".sheetTitle button").first.click()
+    t.locator(".stationSheet.expanded").wait_for()
+    session.detach()
+    t.locator(".sheetLinks button").first.click()
     assert t.locator('.boardTitle .tag').first.inner_text()=='장호원선'
     click('경로 검색')
     snap('planner')

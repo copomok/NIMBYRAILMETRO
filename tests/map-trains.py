@@ -58,6 +58,8 @@ with sync_playwright() as p:
         t.locator('canvas').tap(position={'x':x,'y':y})
         card = t.locator('.trainCard')
         card.wait_for()
+        t.evaluate("icons = []")
+        t.wait_for_function("icons.length === 1")
         assert '강서선' in card.inner_text() and '→' in card.inner_text()
         snap(mode+'-selected')
         if mode == 'geo':
