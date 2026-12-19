@@ -2468,88 +2468,63 @@ body[data-view="1"] .cityBar + .mapStage canvas {
   color: var(--muted);
   font-size: .76rem;
 }
-.platformGuide {
-  margin: 16px 0;
-  padding: 14px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-}
-.platformGuide > div:first-child {
+.platformGuide { margin: 16px 0; }
+.platformTitle {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
 }
-.platformGuide h2 { margin: 0; font-size: 1rem; }
-.platformGuide small { color: var(--muted); }
-.platformNos {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  margin: 12px 0;
-}
-.platformNos button {
-  flex: 1 0 44px;
-  padding: 0 8px;
+.platformTitle h2 { margin: 0; font-size: 1.04rem; }
+.platformTitle .platformFilter {
+  background: transparent;
+  color: var(--blue);
+  font-size: .85rem;
+  font-weight: 600;
+  padding: 0 4px;
   min-height: 44px;
-  color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  font-size: 1rem;
-  font-weight: 650;
+  border: 0;
 }
-.platformNos [aria-pressed=true] {
-  color: var(--paper);
-  background: var(--blue);
-  border-color: var(--blue);
-}
-.platformCard:not([hidden]) {
-  display: grid;
-  grid-template-columns: minmax(38px, 16%) minmax(0, 1fr);
-  border: 1px solid var(--line);
-  background: var(--bg);
-  border-radius: 12px;
-}
-.platformCard > b {
-  display: grid;
-  place-items: center;
-  font-size: 1.45rem;
-  border-right: 1px solid var(--line);
-}
-.platformLine {
+.platformFilter option { background: var(--paper); color: var(--ink); }
+.platformLine { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.platformLine h3 {
+  margin: 0 0 6px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 10px;
-  font-size: .88rem;
+  gap: 7px;
+  font-size: .96rem;
+  color: var(--ink);
+}
+.platformLine h3::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 4px solid var(--rail);
+}
+.platformDirection:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0 4px 20px;
+  font-size: .86rem;
+  color: var(--muted);
+  line-height: 1.55;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.platformLine + .platformLine { border-top: 1px solid var(--line); }
-.platformLine strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 35%;
-  color: color-mix(in srgb, var(--rail) 54%, var(--ink));
-}
-.platformLine strong::before {
-  content: "";
-  width: 9px;
-  height: 9px;
-  flex: none;
-  background: var(--rail);
-  border-radius: 50%;
-}
-.platformLine span { flex: 1; color: var(--muted); text-align: right; line-height: 1.55; }
-.platformLine span b { color: var(--ink); }
-@media (max-width: 375px) {
-  .platformGuide { padding: 10px; }
-  .platformLine { display: grid; gap: 4px; padding: 10px; }
-  .platformLine span { text-align: left; }
+.platformDirection span { text-wrap: balance; }
+.platformDirection b {
+  min-width: 48px;
+  padding: 4px 9px;
+  background: var(--wash);
+  color: var(--blue);
+  border-radius: 8px;
+  text-align: center;
+  font-size: .94rem;
+  font-variant-numeric: tabular-nums;
 }
 .previewControls {
   position: absolute;

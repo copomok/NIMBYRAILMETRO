@@ -230,10 +230,14 @@ with sync_playwright() as p:
     t.locator('.panelMode').click()
     check_color()
     t.locator('.panelMode').click()
-    assert t.locator('.platformNos button').all_text_contents()==['8','9','10','11','12']
-    assert '장호원선' in t.locator('.platformCard:visible').inner_text()
-    t.locator('[data-platform="12"]').click()
-    assert '성남화성선' in t.locator('.platformCard:visible').inner_text()
+    platforms=t.locator('.platformGuide')
+    assert platforms.locator('h3').all_text_contents()==['경부선','장호원선','성남화성선']
+    assert '9·10번' in platforms.inner_text()
+    platforms.locator('select').select_option('12')
+    assert platforms.locator('h3:visible').all_text_contents()==['성남화성선']
+    assert '잠실' in platforms.inner_text() and '고색' not in platforms.inner_text()
+    platforms.locator('select').select_option('')
+    assert platforms.locator('h3:visible').count()==3
     t.locator(".stationSheet").evaluate("s=>s.scrollTop=s.scrollHeight")
     snap("platform-guide")
     t.locator(".stationSheet").evaluate("s=>s.scrollTop=0")
