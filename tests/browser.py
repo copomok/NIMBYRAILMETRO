@@ -219,10 +219,32 @@ with sync_playwright() as p:
     t.locator('.lineChoices').get_by_role('button',name='장호원선').click()
     assert t.locator('.stationBand button').all_text_contents()==['곡정 ›']
     snap('terminal-panel')
+    old_color = t.locator('.arrivals em').first.evaluate('e=>getComputedStyle(e).color')
     t.locator('.panelActions').get_by_text('상세').click()
     t.locator(".stationSheet.expanded").wait_for()
     t.wait_for_timeout(350)
     snap("station-detail-sheet")
+    def check_color():
+        assert t.locator('.arrivals em').first.evaluate('e=>getComputedStyle(e).color') == old_color
+    check_color()
+    t.locator('.panelMode').click()
+    check_color()
+    t.locator('.panelMode').click()
+    assert t.locator('.platformNos button').all_text_contents()==['8','9','10','11','12']
+    assert '장호원선' in t.locator('.platformCard:visible').inner_text()
+    t.locator('[data-platform="12"]').click()
+    assert '성남화성선' in t.locator('.platformCard:visible').inner_text()
+    t.locator(".stationSheet").evaluate("s=>s.scrollTop=s.scrollHeight")
+    snap("platform-guide")
+    t.locator(".stationSheet").evaluate("s=>s.scrollTop=0")
+    t.locator('.lineChoices').get_by_role('button',name='성남화성선').click()
+    assert t.locator('.stationPreview').get_attribute('data-segments')=='2'
+    for side, expected in [('last','고색'),('first','수원')]:
+        getattr(t.locator('.stationBand button'),side).click()
+        assert t.locator('.stationBand b').inner_text()==expected
+        assert t.locator('.stationSheet').evaluate("""s=>s.classList.contains('expanded') &&
+          s.offsetHeight > innerHeight * .8 && !s.getAnimations().some(a=>a.transitionProperty==='height')""")
+    t.locator('.lineChoices').get_by_role('button',name='장호원선').click()
     session = t.context.new_cdp_session(t)
     def swipe_sheet(distance):
         rect = t.locator(".sheetGrip").bounding_box()

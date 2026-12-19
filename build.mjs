@@ -113,6 +113,62 @@ for (const train of vm.runInContext("ALL_TRAINS", context)) {
     brands.sort();
   }
 }
+// 원본 승강장 자료에 지역 접미사가 빠진 경우 같은 노선의 양옆 역까지 대조한다.
+const baseName = n => n?.replace(/\([^()]+\)$/, "");
+for (const line of lines) {
+  const raw = platforms[line.name];
+  if (!raw) continue;
+  const aliases = new Map();
+  const stops = new Set(line.routes.flatMap(r => r.stations));
+  for (const n of stops) {
+    if (raw.platforms[n]) continue;
+    const matches = Object.keys(raw.platforms).filter(k => baseName(k) === baseName(n));
+    if (matches.length !== 1 || stops.has(matches[0])) continue;
+    const key = matches[0];
+    const adjacent = (s, i) => [s[i-1], s[i+1]].map(baseName).sort().join("|");
+    const found = line.routes.some(({stations: s}) => s.some((v, i) =>
+      n === v && i && i < s.length-1 && raw.platforms[key].some(({i:j}) =>
+        adjacent(s, i) === adjacent(raw.route, j))));
+    if (found) aliases.set(key, aliases.has(key) ? null : n);
+  }
+  for (const [key,n] of aliases) {
+    if (!n) continue;
+    raw.platforms[n] = raw.platforms[key];
+    delete raw.platforms[key];
+    raw.route = raw.route.map(v => v === key ? n : v);
+  }
+}
+// 원본 회귀 테스트와 같은 방식으로 빌드 시 승강장 계산 함수만 사용한다.
+// 브라우저에는 편성별 중간 데이터 없이 승강장·노선·방면만 전달한다.
+const rail = read("js/nimbi_rail.js");
+context._isTrainStn = n => !!stations[n]?.railStop;
+for (const [from, to] of [
+  ["function _metroLineColor", "function _metroBoardSectionContains"],
+  ["function _metroBoardPlatforms", "function _metroDirEntries"],
+  ["let _metroXYCache", "function _metroSharedDirGroups"],
+  ["function _metroPlatformOccurrence", "function _metroPlatformUses"],
+  ["function _metroServicePath", "function _metroPlatformGuideHTML"],
+]) {
+  const start = rail.indexOf(from), end = rail.indexOf("\n" + to, start);
+  if (start < 0 || end <= start) throw Error("승강장 계산 함수 확인 필요 " + from);
+  vm.runInContext(rail.slice(start, end), context);
+}
+for (const [n, s] of Object.entries(stations)) {
+  const guide = {};
+  for (const row of context._metroPlatformGuideRows(n)) {
+    if (!s.lines.includes(row.line)) continue;
+    const via = context._metroDirectionLandmarks(n, row).map(p => p.name);
+    if (!via.length && !row.terminating) continue;
+    (guide[row.platform] ??= []).push({ line: row.line, via });
+  }
+  // 지선 등에서 방면 자료가 빠져도 승강장 DB가 명시한 노선은 보존한다.
+  for (const line of s.lines) {
+    if (Object.values(guide).some(rows => rows.some(r => r.line === line))) continue;
+    for (const number of context._metroBoardPlatforms(n, line))
+      (guide[number] ??= []).push({ line, via: null });
+  }
+  if (Object.keys(guide).length) s.metroGuide = guide;
+}
 // 좌표가 바뀌면 기존 주소를 재사용하지 않는다.
 const districts = JSON.parse(fs.readFileSync("districts.json", "utf8"));
 for (const s of Object.values(stations))

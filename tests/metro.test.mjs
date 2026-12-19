@@ -842,3 +842,29 @@ test("도심에서는 양 축의 간격을 넓히고 외곽의 기준 간격과 
     assert.ok(guidePoint([i+1,i+1]).every((x,j) => x > prev[j]));
   }
 });
+
+test("수원 전철 승강장은 보조 홈을 포함하고 같은 홈의 노선별 방면을 분리한다", () => {
+  const guide = data.stations.수원.metroGuide;
+  assert.deepEqual(Object.keys(guide), ["8", "9", "10", "11", "12"]);
+  assert.deepEqual(guide[8], [
+    {line:"경부선", via:["곡정","오산","평택","천안","당진"]},
+    {line:"장호원선", via:["곡정","오산","죽산","일죽","능암"]},
+  ]);
+  assert.equal(guide[11][0].via[0], "고색");
+  assert.equal(guide[12][0].via[0], "팔달문");
+});
+
+test("전철 승강장에 경유 노선만 표시하고 방면 미제공과 당역종착을 구분한다", () => {
+  assert.deepEqual(data.stations.양주.metroGuide[6].find(r=>r.line==="경부선").via, []);
+  assert.equal(data.stations.남천안.metroGuide[1][0].via, null);
+  assert.ok(data.stations["월곶(김포)"].metroGuide);
+  for (const [n, s] of Object.entries(data.stations)) {
+    for (const [number, rows] of Object.entries(s.metroGuide || {})) {
+      assert.ok(Number.isFinite(Number(number)), n);
+      for (const {line, via} of rows) {
+        assert.ok(s.lines.includes(line), n);
+        if (via) assert.ok(via.length <= 5 && new Set(via).size === via.length, n);
+      }
+    }
+  }
+});
