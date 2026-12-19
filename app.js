@@ -30,7 +30,7 @@ function fitPanel() {
 fitPanel();
 new ResizeObserver(fitPanel).observe(navBar);
 import {
-  boardColumns,
+  stationApproaches, boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -1031,6 +1031,7 @@ function untrack() {
   }
   render();
 }
+let geoLimit=5000;
 let zoom = 1,
   dx = 0,
   dy = 0,
@@ -1210,7 +1211,7 @@ function sheetContent(n, name) {
       </div>
       <div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · 통계청 2013</div>
     </div>
-    <small class="trackNote">원본 선로 기반 재구성 · 흰 점선은 보완 구간입니다.</small>
+    <small class="trackNote">흰 점선은 보완 구간 · 긴 막대는 승강장 방향 표시</small>
     ${stationLocation(n, s)}
     ${platformGuide(n)}
     <p>출입구 및 빠른 하차 위치 정보 미제공</p>
@@ -1302,7 +1303,7 @@ function stationPreview() {
     for (const b of host.querySelectorAll("button")) b.onclick = () => {
       const delta = Number(b.dataset.zoom);
       if (!delta) host.view = {center:point(selected),level:15};
-      else host.view.level = Math.max(6,Math.min(17,host.view.level+delta));
+      else host.view.level = Math.max(6,Math.min(19,host.view.level+delta));
       stationPreview();
     };
   }
@@ -1323,18 +1324,20 @@ function stationPreview() {
     const active = n===selected;
     const colors = stations[n].lines.filter(l=>visible.has(l)).map(l=>lines[l].color);
     const radius = active ? 9 : 4;
-    ctx.beginPath();
-    ctx.arc(a,b,radius,0,2*Math.PI);
-    ctx.fillStyle = "white";
-    ctx.fill();
-    ctx.lineWidth = active ? 3 : 2;
-    ctx.strokeStyle = colors.length===1 ? colors[0] : "#203047";
-    ctx.stroke();
-    if (active) {
+    if (!platformSymbol(ctx,n,a,b,z,visible,active && host.dataset.line)) {
       ctx.beginPath();
-      ctx.arc(a,b,5,0,2*Math.PI);
-      ctx.fillStyle = host.dataset.color;
+      ctx.arc(a,b,radius,0,2*Math.PI);
+      ctx.fillStyle = "white";
       ctx.fill();
+      ctx.lineWidth = active ? 3 : 2;
+      ctx.strokeStyle = colors.length===1 ? colors[0] : "#203047";
+      ctx.stroke();
+      if (active) {
+        ctx.beginPath();
+        ctx.arc(a,b,5,0,2*Math.PI);
+        ctx.fillStyle = host.dataset.color;
+        ctx.fill();
+      }
     }
     ctx.font = (active ? "bold 14px" : "600 12px")+" system-ui";
     const width = ctx.measureText(n).width;
@@ -1573,7 +1576,7 @@ function mapPage() {
     ) +
     "<small>" +
     (mapMode === "지리"
-      ? "회색은 기차 포함 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
+      ? "긴 막대는 승강장 방향 · 회색은 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
       : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
     " · 노선 선택 시 사각형은 급행 정차 · 열차를 눌러 시간표 기반 운행 구간 확인</small>" +
     (pickedTrip ? mapTrainPanel(trip) : selected ? stationPanel(selected) : "")
@@ -1583,7 +1586,7 @@ function mapPage() {
 function scale(k, anchor = { x: 0, y: 0 }, target = anchor) {
   $(".cityActive")?.classList.remove("cityActive");
   const base = anchor.view ?? { zoom, dx, dy };
-  zoom = Math.min(mapMode === "지리" ? 100 : 160, Math.max(1, base.zoom * k));
+  zoom = Math.min(mapMode === "지리" ? geoLimit : 160, Math.max(1, base.zoom * k));
   const ratio = zoom / base.zoom;
   dx = target.x + (base.dx - anchor.x) * ratio;
   dy = target.y + (base.dy - anchor.y) * ratio;
@@ -1666,13 +1669,44 @@ window.addEventListener("online", () => {
 });
 let tracks, loadingTracks;
 const traces = new Map();
+let platformAxes = new Map();
+function platformSymbol(ctx,n,x,y,z,visible,highlight) {
+  if (z<45000) return 0;
+  const groups=platformAxes.get(n) || [];
+  const half=Math.min(116,z*.0007);
+  let drawn=false;
+  for (const group of groups) {
+    const names=[...group.names].filter(name=>visible.has(name));
+    if (!names.length) continue;
+    drawn=true;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(group.angle);
+    const size=names.length===1 ? 12 : 7;
+    const top=-names.length*size/2;
+    ctx.fillStyle="white";
+    ctx.fillRect(-half-2,top-2,2*half+4,-2*top+4);
+    names.forEach((name,i)=>{
+      ctx.fillStyle=lines[name].color;
+      ctx.fillRect(-half,top+i*size,2*half,size-.6);
+      if (name===highlight) {
+        ctx.fillStyle="white";
+        ctx.fillRect(-half+4,top+i*size+size/2-1,2*half-8,2);
+      }
+    });
+    ctx.restore();
+  }
+  return drawn ? half : 0;
+}
 function loadTracks() {
   if (tracks || loadingTracks) return;
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
+      for (const edge of payload.traces) edge.points=edge.points.map(mercator);
+      platformAxes=stationApproaches(payload.traces);
       for (const edge of payload.traces) {
-        const points = edge.points.map(mercator);
+        const points = edge.points;
         const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
         traces.set(segmentKey(edge.a,edge.b), {
           ...edge, points, left: Math.min(...xs), right: Math.max(...xs),
@@ -1852,7 +1886,7 @@ function setupMap() {
     for (const r of l.routes) {
       r.stations.forEach((n, i) => {
         const [x, y] = geo
-          ? (matchedStop(n)?.xy ?? stations[n].xy)
+          ? (stations[n].game?.xy ?? stations[n].xy)
           : data.layout[n];
         pts[n] ??= geo ? mercator([x, y]) : [x, y];
       });
@@ -1928,6 +1962,7 @@ function setupMap() {
       zoom = Math.max(1, cityScale / fit);
       cityScale = 0;
     }
+    if (geo) geoLimit=Math.max(1,370000/fit);
     const z = fit * zoom;
     const projectPoint = ([x, y]) => [
       (x - center[0]) * z + w / 2 + dx,
@@ -1960,6 +1995,7 @@ function setupMap() {
     hit = [];
     ctx.lineJoin = geo ? "round" : "miter";
     ctx.lineCap = "round";
+    const platformLines = new Set(ls.map(l=>l.name).filter(n=>!focus || n===focus));
     if (geo) drawBasemap(ctx, projectPoint, z, w, h, document.documentElement.dataset.theme === "다크");
     if (geo && tracks) {
       let visible = 0;
@@ -1986,8 +2022,7 @@ function setupMap() {
       ctx.globalAlpha = .35;
       ctx.stroke();
       ctx.globalAlpha = 1;
-      const shown = new Set(ls.filter(l => !focus || l.name===focus).map(l=>l.name));
-      paintNetwork(ctx,projectPoint,w,h,Math.max(1.45,Math.min(5,Math.log2(z)-7)),n=>shown.has(n));
+      paintNetwork(ctx,projectPoint,w,h,Math.max(1.45,Math.min(5,Math.log2(z)-7)),n=>platformLines.has(n));
     }
     const detail = geo ? zoom > 3 || focus : z >= 4;
     const close = !geo && z >= 5;
@@ -2254,7 +2289,8 @@ function setupMap() {
       const step = close ? 6 : 4;
       const half = transfer && detail ? ((routes.length - 1) * step) / 2 : 0;
       const size = close ? 5.8 : 4;
-      hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half]);
+      const bar=geo && platformSymbol(ctx,n,x,y,z,platformLines,focus);
+      hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half,bar]);
       if (!geo && transfer && detail) {
         ctx.save();
         ctx.translate(x, y);
@@ -2273,13 +2309,13 @@ function setupMap() {
           ctx.fill();
         });
         ctx.restore();
-      } else if (
+      } else if (!bar && (
         geo ||
         detail ||
         transfer ||
         n === selected ||
         important.has(n)
-      ) {
+      )) {
         const radius = geo
           ? r
           : n === selected
@@ -2312,7 +2348,7 @@ function setupMap() {
           ctx.stroke();
         }
       }
-      if (express.has(n) && focus && r >= 2) {
+      if (!bar && express.has(n) && focus && r >= 2) {
         const extent = Math.max(4, half + size + 1);
         ctx.strokeStyle = ink;
         ctx.lineWidth = 1.3;
@@ -2827,11 +2863,19 @@ function setupMap() {
       pickedTrip = "";
       return render();
     }
-    const near = ([, x, y, rx, ry]) =>
-        Math.hypot(
+    const near = ([name, x, y, rx, ry,bar]) => {
+        if (bar) {
+          const dx=e.offsetX-x, dy=e.offsetY-y;
+          return Math.min(...platformAxes.get(name).filter(g=>[...g.names].some(l=>!focus || l===focus)).map(({angle})=>{
+            const t=Math.max(-bar,Math.min(bar,dx*Math.cos(angle)+dy*Math.sin(angle)));
+            return Math.hypot(dx-t*Math.cos(angle),dy-t*Math.sin(angle));
+          }));
+        }
+        return Math.hypot(
           Math.max(0, Math.abs(x - e.offsetX) - rx),
           Math.max(0, Math.abs(y - e.offsetY) - ry),
-        ),
+        );
+      },
       n = hit.sort((a, b) => near(a) - near(b))[0];
     const label = labels.find(
       ([x, y, width]) =>

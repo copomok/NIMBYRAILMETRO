@@ -398,3 +398,53 @@ export function mappedStops(line, a, b) {
   if (line.loop && line.routes.some(r => crosses(r.stations, a, b))) return [a, b];
   return sections(line, [a, b]);
 }
+
+// 지도 표시용 역 구내 정렬. 원본 좌표와 보완 구간 인덱스는 변경하지 않는다.
+export function stationApproaches(edges) {
+  const platforms = new Map();
+  for (const edge of edges) {
+    const p=edge.points, last=p.length-1;
+    for (const reverse of [false,true]) {
+      const at=i=>reverse ? last-i : i;
+      const origin=p[at(0)], name=reverse ? edge.b : edge.a;
+      const delta=i=>p[at(i)].map((x,k)=>x-origin[k]);
+      const distance=i=>Math.hypot(...delta(i));
+      const gap=edge.gaps.find(([a,b])=>reverse ? b===last : a===0);
+      const start=gap ? reverse ? last-gap[0] : gap[1] : 0;
+      const limit=Math.min(distance(last)*.43,.005);
+      let end=start;
+      while (end<last && distance(end)<Math.min(limit,.002+distance(start)*.8)) end++;
+      if (end>=last || end===start || distance(end)>limit*1.6) {
+        end=1;
+        while (end<last && distance(end)<.001) end++;
+      }
+      const target=delta(end), length=Math.hypot(...target);
+      if (!length) continue;
+      let angle=Math.atan2(target[1],target[0]);
+      const aligned=start<end && end<last && length<=limit*1.6;
+      if (aligned) {
+        const tangent=delta(end).map((x,k)=>x-delta(start)[k]);
+        const dir=Math.atan2(tangent[1],tangent[0]);
+        if (Math.cos(dir-angle)>.65) angle=dir;
+      }
+      if (!platforms.has(name)) platforms.set(name,[]);
+      const groups=platforms.get(name);
+      let group=groups.find(g=>Math.abs(Math.cos(g.angle-angle))>.88);
+      if (!group) groups.push(group={angle,names:new Set()});
+      for (const line of edge.names) group.names.add(line);
+      if (!aligned || !start) continue;
+      const sign=Math.cos(group.angle-angle)<0 ? -1 : 1;
+      const axis=[Math.cos(group.angle)*sign,Math.sin(group.angle)*sign];
+      const exit=[Math.cos(angle),Math.sin(angle)];
+      // 3차 곡선으로 구내 축에서 본선 접선까지 연결한다.
+      const ratio=Math.min(.85,Math.max(.12,distance(start)/length));
+      for (let i=1;i<end;i++) {
+        const t=i<=start ? ratio*i/start : ratio+(1-ratio)*(i-start)/(end-start);
+        const u=1-t;
+        p[at(i)]=origin.map((x,k)=>x+target[k]*t*t*(3-2*t)
+          +length*t*u*(u*axis[k]-t*exit[k]));
+      }
+    }
+  }
+  return platforms;
+}

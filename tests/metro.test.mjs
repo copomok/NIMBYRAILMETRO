@@ -915,3 +915,20 @@ test("분기점의 접선이 맞는 단절만 보완하고 공용 구간의 좌�
   assert.deepEqual(t.points[j],Y);
   assert.equal(trace([[127.006,37.008],B]).matched,false);
 });
+
+import { stationApproaches } from "../geometry.mjs";
+test("구로역 진입 선형과 승강장 축을 정렬하고 모든 역의 끝점과 구간 인덱스를 보존", () => {
+  const edges=tracks.traces.map(e=>({...e,points:e.points.map(mercator)}));
+  const axes=stationApproaches(edges);
+  assert.equal(axes.get("구로").length,2);
+  assert.ok(axes.get("구로").some(g=>g.names.has("경부선") && g.names.has("구인선")));
+  for (const [i,e] of edges.entries()) {
+    const source=tracks.traces[i].points;
+    assert.equal(e.points.length,source.length);
+    for (const j of [0,source.length-1]) assert.deepEqual(e.points[j],mercator(source[j]));
+    if (![e.a,e.b].includes("구로")) continue;
+    const p=e.a==="구로" ? e.points : [...e.points].reverse();
+    const d=p.map(([x,y])=>Math.hypot(x-p[0][0],y-p[0][1]));
+    for (let k=1;k<=8;k++) assert.ok(d[k]>d[k-1]);
+  }
+});
