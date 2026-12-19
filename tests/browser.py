@@ -141,6 +141,17 @@ with sync_playwright() as p:
     snap('fullmap')
     select('지역','수도권')
     snap('region')
+    for area, city in [('영남','대구'), ('수도권','수원')]:
+        select('지역',area)
+        bar=t.locator('.cityBar')
+        assert bar.locator('.cityActive').inner_text()==('부산' if area=='영남' else '서울')
+        before=t.locator('canvas').screenshot()
+        bar.get_by_text(city,exact=True).click()
+        assert before!=t.locator('canvas').screenshot()
+        snap('city-'+city)
+        bar.get_by_text('권역 전체').click()
+        assert t.get_by_label('지역',exact=True).input_value()==area
+        snap('overview-'+area)
     select('노선','경부선')
     snap('line')
     click('홈')

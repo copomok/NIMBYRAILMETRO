@@ -1,7 +1,7 @@
 import { scenery } from "./scenery.mjs";
 import { diagramRivers } from "./rivers.mjs";
 import { matchMetroStops, metroShapes } from "./source-map.mjs";
-import { diagram, diagramPaths } from "./layout.mjs";
+import { diagram, diagramPaths, guideLayers } from "./layout.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -136,7 +136,10 @@ if (fs.existsSync(railPath)) {
   console.log("Railrink", geometry.length);
 } else if (process.env.RAILRINK_ROOT)
   throw Error("Railrink 모듈을 찾지 못했습니다");
-const layout = diagram(lines);
+const grid = diagram(lines);
+const { layout, rivers, scenery: landscape } = guideLayers(
+  grid, diagramRivers(grid), scenery(grid, stations, lines),
+);
 const mapSource = latestMap.source.sha256;
 fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, shapes: metroShapes(geometry, stations, verified) }));
 const version = execFileSync(
@@ -152,8 +155,8 @@ fs.writeFileSync(
     version,
     updated,
     layout,
-    rivers: diagramRivers(layout),
-    scenery: scenery(layout, stations, lines),
+    rivers,
+    scenery: landscape,
     paths: diagramPaths(lines, layout),
     mapSource,
     stations,

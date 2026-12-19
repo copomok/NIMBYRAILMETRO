@@ -587,3 +587,63 @@ function straighten(layout, lines, fixed) {
   }
   return layout;
 }
+
+// 원본 안내도의 동서·남북 순위를 유지하면서 밀집한 도시 축에 격자를 추가한다.
+// 서울·수원, 대구·부산의 중심부에서 두 축을 함께 늘려 대각선도 그대로 유지한다.
+const urbanBands = [
+  [[119, 277], [530, 590], [613, 720]],
+  [[83, 272], [592, 647], [730, 849]],
+];
+function stretch(v, axis) {
+  return urbanBands[axis].reduce(
+    (sum, [a, b]) => sum + Math.max(0, Math.min(v, b) - a), v);
+}
+export function guidePoint([x, y]) {
+  return [stretch(x, 0), stretch(y, 1)];
+}
+
+// 축별 배율이 바뀌는 경계에서 하천·해안선도 같은 격자로 다시 꺾는다.
+function guideOutline(path, closed = false, maxSpan = 120) {
+  const out = [];
+  function connect(start, end) {
+    const [x, y] = guidePoint(start), [u, v] = guidePoint(end);
+    const dx = u - x, dy = v - y;
+    const d = Math.min(Math.abs(dx), Math.abs(dy));
+    if (d && Math.abs(dx) !== Math.abs(dy)) {
+      const mid = start.map((p, i) => Math.round((p + end[i]) / 2));
+      if (Math.abs(dx) + Math.abs(dy) > maxSpan) {
+        connect(start, mid);
+        connect(mid, end);
+        return;
+      }
+      const k = Math.floor(d / 2);
+      if (k) out.push([x + Math.sign(dx)*k, y + Math.sign(dy)*k]);
+      out.push([u - Math.sign(dx)*(d-k), v - Math.sign(dy)*(d-k)]);
+    }
+    out.push([u,v]);
+  }
+  for (const [i, point] of path.entries()) {
+    if (!i && !closed) out.push(guidePoint(point));
+    else connect(path.at(i-1), point);
+  }
+  return out.filter(([x,y],i) => {
+    if (!closed && (!i || i === out.length-1)) return true;
+    const [a,b] = out.at(i-1), [u,v] = out[(i+1)%out.length];
+    return (x-a)*(v-y) !== (y-b)*(u-x);
+  });
+}
+export function guideLayers(layout, rivers, scenery) {
+  for (const r of rivers) r.points = guideOutline(r.points);
+  scenery.coast = guideOutline(scenery.coast, true);
+  scenery.islands = scenery.islands.map(p => guideOutline(p, true, 12));
+  for (const p of scenery.places) p.at = guidePoint(p.at);
+  for (const p of scenery.parks) {
+    const [x, y] = guidePoint([p.x, p.y]);
+    const [u, v] = guidePoint([p.x+p.w, p.y+p.h]);
+    Object.assign(p, {x, y, w:u-x, h:v-y});
+  }
+  return {
+    layout: Object.fromEntries(Object.entries(layout).map(([n,p]) => [n,guidePoint(p)])),
+    rivers, scenery,
+  };
+}

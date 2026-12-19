@@ -686,6 +686,7 @@ async function start() {
         stations[b].lines.length > stations[a].lines.length ? b : a,
       );
       zoom = 39;
+      cityScale = 9;
     }
     regions = ["전체", ...new Set(data.lines.map((l) => l.region))];
     keys = [...names, ...Object.keys(lines)].map((n, i) => ({
@@ -1034,6 +1035,7 @@ function closeRouteMap() {
   highlight = false;
 }
 function resetMap() {
+  cityScale = 0;
   sheetOpen = false;
   pickedTrip = "";
   bandLine = "";
@@ -1049,6 +1051,7 @@ function locate(n) {
   region = "전체";
   focus = "";
   zoom = mapMode === "지리" ? 8 : 37;
+  if (mapMode === "노선도") cityScale = 10;
   go(1);
 }
 // 노선 표지에서만 접미사를 줄이고, 접근성 이름과 내부 키는 원문을 유지한다.
@@ -1326,6 +1329,26 @@ function stopPath(t, i) {
   if (!cache.has(key)) cache.set(key, mappedStops(line, ...pair));
   return cache.get(key);
 }
+// 지역별로 대표 역에 초점을 두되, 노선 필터나 지리 지도에는 적용하지 않는다.
+const cityViews = {
+  수도권: [["서울", "서울", 9], ["강남", "삼성", 9], ["인천", "부평", 8],
+    ["수원", "수원", 8], ["고양", "일산", 7]],
+  영남: [["부산", "부전", 6], ["대구", "두류", 6], ["울산", "태화강", 8],
+    ["창원", "창원", 5], ["포항", "포항", 5]],
+};
+let cityScale = 0;
+function cityBar() {
+  if (mapMode !== "노선도" || focus || highlight || !cityViews[region]) return "";
+  const views = cityViews[region].filter(([, n]) => data.layout[n]);
+  return '<div class="cityBar" role="group" aria-label="도시별 노선도">' +
+    [["권역 전체", "", 0], ...views].map(([label, n, scale]) =>
+      btn(label, () => {
+        resetMap();
+        initialHub = n;
+        cityScale = scale;
+        render();
+      }, !selected && initialHub === n && !dx && !dy ? "cityActive" : "")).join("") + "</div>";
+}
 function mapPage() {
   const trip = pickedTrip && db?.trips.find(t => t.id === pickedTrip);
   if (!trip || !showLive || !position(trip, now())) pickedTrip = "";
@@ -1352,6 +1375,11 @@ function mapPage() {
       region = r;
       focus = "";
       resetMap();
+      const first = cityViews[r]?.[0];
+      if (first && mapMode === "노선도" && data.layout[first[1]]) {
+        initialHub = first[1];
+        cityScale = first[2];
+      }
       render();
     }) +
     select("노선", ["전체", ...list], focus || "전체", (v) => {
@@ -1369,6 +1397,7 @@ function mapPage() {
       render();
     }) +
     "</div>" +
+    cityBar() +
     '<div class=mapStage><canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
     (mapMode === "지리" ? '<div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://github.com/southkorea/southkorea-maps" target="_blank" rel="noopener">통계청 2013</a></div>' : "") +
     (selected ? stationMenu(selected) : "") +
@@ -1397,8 +1426,9 @@ function mapPage() {
 }
 // 캔버스 중심 기준 좌표로 확대 전 기준점을 새 손가락 중심에 맞춘다.
 function scale(k, anchor = { x: 0, y: 0 }, target = anchor) {
+  $(".cityActive")?.classList.remove("cityActive");
   const base = anchor.view ?? { zoom, dx, dy };
-  zoom = Math.min(100, Math.max(1, base.zoom * k));
+  zoom = Math.min(mapMode === "지리" ? 100 : 160, Math.max(1, base.zoom * k));
   const ratio = zoom / base.zoom;
   dx = target.x + (base.dx - anchor.x) * ratio;
   dy = target.y + (base.dy - anchor.y) * ratio;
@@ -1725,12 +1755,16 @@ function setupMap() {
     c.width = w * d;
     c.height = h * d;
     ctx.scale(d, d);
-    const z =
-      Math.min(
+    const fit = Math.min(
         ...bounds.map(
           ([a, b], i) => ((i ? h : w) - 44) / Math.max(0.001, b - a),
         ),
-      ) * zoom;
+      );
+    if (cityScale && !geo && fit > 0) {
+      zoom = Math.max(1, cityScale / fit);
+      cityScale = 0;
+    }
+    const z = fit * zoom;
     const projectPoint = ([x, y]) => [
       (x - center[0]) * z + w / 2 + dx,
       (y - center[1]) * z + h / 2 + dy,
@@ -1788,7 +1822,7 @@ function setupMap() {
       ctx.stroke();
     }
     const detail = geo ? zoom > 3 || focus : z >= 4;
-    const close = !geo && z >= 11;
+    const close = !geo && z >= 5;
     const muted = css.getPropertyValue("--muted").trim();
     const badges = [];
     const fontFor = (n) =>
@@ -1798,7 +1832,7 @@ function setupMap() {
             ? "700 " + (close ? 14 : 12)
             : "500 " + (close ? 13 : 11)) + "px system-ui,sans-serif";
     const laneWidth = close
-      ? 5.4
+      ? 4.8
       : detail
         ? 3.6
         : Math.max(1.35, Math.min(2.4, z));
@@ -2089,8 +2123,8 @@ function setupMap() {
             ? 6
             : detail
               ? close
-                ? 2.6
-                : 1.7
+                ? 3
+                : 2
               : Math.min(2.4, z + 0.5);
         ctx.fillStyle = geo
           ? matchedStop(n)
@@ -2595,6 +2629,8 @@ function setupMap() {
       return;
     }
     if (!drag) return;
+    if (Math.hypot(e.offsetX - drag[0], e.offsetY - drag[1]) > 5)
+      $(".cityActive")?.classList.remove("cityActive");
     dx = drag[2] + e.offsetX - drag[0];
     dy = drag[3] + e.offsetY - drag[1];
     draw();

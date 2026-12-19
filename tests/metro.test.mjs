@@ -1,3 +1,4 @@
+import { guidePoint } from "../layout.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -718,7 +719,7 @@ test("해안선은 45도 격자를 따르고 섬을 포함한 모든 역을 육�
     [750, 790],
     [625, 860],
   ])
-    assert.ok(water(p));
+    assert.ok(water(guidePoint(p)));
   assert.ok(parks.some((p) => p.lake));
   assert.ok(places.some((p) => p.name === "서울특별시"));
   assert.ok(places.some((p) => p.name === "팔달구" && p.level === 1));
@@ -827,4 +828,17 @@ test("지리 지도는 대조된 전철 구간에서 단일 선형만 채택하�
   assert.deepEqual(match([[a,mid],[mid,b]]), {});
   assert.deepEqual(match([[a,mid,b],[b,mid,a]]), {});
   assert.deepEqual(match([[a,[128,37],b]]), {});
+});
+
+test("도심에서는 양 축의 간격을 넓히고 외곽의 기준 간격과 동서남북 순서를 유지한다", () => {
+  for (const [x,y] of [[203,142], [209,228], [568,620], [674,814], [687,793]]) {
+    const [u,v] = guidePoint([x,y]);
+    assert.deepEqual(guidePoint([x+4,y+4]), [u+8,v+8]);
+  }
+  const [a,b] = guidePoint([420,450]);
+  assert.deepEqual(guidePoint([424,454]), [a+4,b+4]);
+  for (let i = 0; i < 910; i++) {
+    const prev = guidePoint([i,i]);
+    assert.ok(guidePoint([i+1,i+1]).every((x,j) => x > prev[j]));
+  }
 });
