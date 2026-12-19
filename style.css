@@ -2427,8 +2427,8 @@ body[data-view="1"] .stationSheet.dragging { transition: none; overflow: hidden;
 .sheetInfo { padding: 0 16px 24px; }
 .sheetInfo h2 { font-size: 1rem; margin: 18px 0 10px; }
 .sheetInfo p { font-size: .84rem; color: var(--muted); }
-.stationPreview { position: relative; height: 188px; overflow: hidden; border-radius: 6px; }
-body[data-view="1"] .stationPreview canvas { height: 100%; min-height: 0; pointer-events: none; }
+.stationPreview { position: relative; height: 214px; overflow: hidden; border-radius: 6px; }
+body[data-view="1"] .stationPreview canvas { height: 100%; min-height: 0; touch-action: none; cursor: grab; }
 @media (prefers-reduced-motion: reduce) {
   body[data-view="1"] .stationSheet { transition: none; }
 }
@@ -2551,3 +2551,24 @@ body[data-view="1"] .cityBar + .mapStage canvas {
   .platformLine { display: grid; gap: 4px; padding: 10px; }
   .platformLine span { text-align: left; }
 }
+.previewControls {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 6px #12203a22;
+  border-radius: 12px;
+}
+.previewControls button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 44px;
+  padding: 0;
+  color: var(--ink);
+  font: 500 21px system-ui;
+  border-radius: 0;
+}
+.previewControls button + button { border-top: 1px solid var(--line); }
+.previewControls svg { width: 20px; height: 20px; margin: 0; }
