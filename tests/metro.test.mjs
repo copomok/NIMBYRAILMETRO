@@ -900,3 +900,18 @@ test("전체 노선별 역간 선형과 보완 범위 검증", () => {
   assert.deepEqual(actual,expected);
   assert.ok(tracks.traces.filter(t=>t.matched).length>tracks.traces.length*.8);
 });
+
+test("분기점의 접선이 맞는 단절만 보완하고 공용 구간의 좌우 순서를 유지", () => {
+  const A=[127,37], X=[127.005,37], Y=[127.006,37.0001], B=[127.012,37.0001];
+  const lines=["가선","나선"].map(name=>({name,routes:[{stations:["B","A"]}]}));
+  const trace = tail => metroTraces([[A,X],[X,[127.005,37.005]],[Y,...tail]],
+    {A:{xy:A},B:{xy:B}},lines,new Set(),{})[0];
+  const t=trace([B]);
+  assert.deepEqual(t.names,["나선","가선"]);
+  assert.ok(t.matched);
+  assert.equal(t.gaps.length,1);
+  const [i,j]=t.gaps[0];
+  assert.deepEqual(t.points[i],X);
+  assert.deepEqual(t.points[j],Y);
+  assert.equal(trace([[127.006,37.008],B]).matched,false);
+});

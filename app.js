@@ -1234,9 +1234,14 @@ function paintNetwork(ctx, project, w, h, width, accepts = () => true) {
       visible.add(name);
       const offset = (i-(names.length-1)/2)*(width+1);
       const lane = offset ? path.map(([x,y],j) => {
-        const a = path[Math.max(0,j-1)], b = path[Math.min(path.length-1,j+1)];
-        const dx = b[0]-a[0], dy = b[1]-a[1];
-        const k = offset/(Math.hypot(dx,dy)||1);
+        // 짧은 승강장 진입 곡선에서 법선이 급변하지 않도록 화면 거리로 접선을 구한다.
+        const distance = i => Math.hypot(path[i][0]-x,path[i][1]-y);
+        let left=j, right=j;
+        while (left>0 && distance(left)<width*2) left--;
+        while (right<path.length-1 && distance(right)<width*2) right++;
+        const dx=path[right][0]-path[left][0], dy=path[right][1]-path[left][1];
+        const taper=path.length===2 ? 1 : Math.min(1,distance(0)/width,distance(path.length-1)/width);
+        const k = offset*taper/(Math.hypot(dx,dy)||1);
         return [x-dy*k,y+dx*k];
       }) : path;
       strokes.push({lane, color:lines[name].color, gaps:edge.gaps});

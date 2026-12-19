@@ -107,13 +107,13 @@ function trackGraph(geometry, stations) {
 }
 
 // 인접한 두 역 전용 회랑에서만 탐색한다. 지나친 우회, 역행, 다른 역 경유는 제외한다.
-function search(a,b,nearby,excluded) {
+function search(a,b,nearby,excluded,retry=false) {
   const direct = dist(a,b);
   if (direct < 10) return;
-  const axis = unit(a,b), radius = Math.min(310,direct*.22);
-  const width = Math.min(1600, 120 + direct*.24);
+  const axis = unit(a,b), radius = retry ? Math.min(450,direct*.27) : Math.min(310,direct*.22);
+  const width = retry ? Math.min(2500,180+direct*.32) : Math.min(1600, 120 + direct*.24);
   const best = new Map(), queue = [];
-  let winner, limit = direct*1.65;
+  let winner, limit = direct*(retry ? 1.85 : 1.65);
   function offer(node, cost, prev, gap = false) {
     const remaining = dist(node.p,b);
     const score = cost + remaining;
@@ -142,16 +142,29 @@ function search(a,b,nearby,excluded) {
       winner=item;
       limit=cost+1.6*remaining;
     }
-    for (const n of [...node.edges, ...node.repairs]) {
+    // 재탐색에서는 분기점과 단절점 사이의 짧은 틈도 양쪽 접선이 일치할 때만 허용한다.
+    const candidates = new Set([...node.edges,...node.repairs]);
+    if (retry && prev && !item.gap) {
+      const incoming=unit(prev.node.p,node.p);
+      for (const n of nearby(node.p)) {
+        if (n===node || candidates.has(n)) continue;
+        const d=dist(node.p,n.p);
+        if (d>Math.min(360,direct*.15) || d<1) continue;
+        const axisGap=unit(node.p,n.p);
+        if (dot(axisGap,incoming)<.87 || dot(axisGap,axis)<.4) continue;
+        if ([...n.edges].some(m=>dot(axisGap,unit(n.p,m.p))>.87)) candidates.add(n);
+      }
+    }
+    for (const n of candidates) {
       if (n===prev?.node || excluded.has(n)) continue;
       const gap = !node.edges.has(n);
       if (gap && (!prev || item.gap)) continue;
       const v = vector(a,n.p);
       if (Math.abs(v[0]*axis[1]-v[1]*axis[0])>width) continue;
       const dir = unit(node.p,n.p);
-      if (dot(dir,axis)<-.28) continue;
+      if (dot(dir,axis)<(retry ? -.5 : -.28)) continue;
       const turn = prev ? dot(unit(prev.node.p,node.p),dir) : dot(axis,dir);
-      if (turn<-.1) continue;
+      if (turn<-.1 || (item.gap && turn<.8)) continue;
       const d = dist(node.p,n.p);
       offer(n,cost+d+(1-turn)*60+(gap ? 80+d*1.8 : 0),item,gap);
     }
@@ -171,10 +184,10 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
       const [a,b] = [s[i-1],s[i]].sort();
       if (a===b) continue;
       const key = JSON.stringify([a,b]);
-      if (!pairs.has(key)) pairs.set(key,{a,b,names:new Set(),prev:s[i-1]===a?s[i-2]:s[i+1],next:s[i]===b?s[i+1]:s[i-2]});
+      if (!pairs.has(key)) pairs.set(key,{a,b,names:new Set(),reverse:s[i-1]!==a,prev:s[i-1]===a?s[i-2]:s[i+1],next:s[i]===b?s[i+1]:s[i-2]});
       pairs.get(key).names.add(line.name);
     }
-  for (const {a,b,names,prev,next} of pairs.values()) {
+  for (const {a,b,names,prev,next,reverse} of pairs.values()) {
     const start=xy(a), end=xy(b), points=[start], gaps=[];
     const keys=[...names].map(l=>JSON.stringify([l,a,b]));
     const excluded=new Set();
@@ -187,6 +200,14 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
       const path=geometry[id].slice(Math.min(i,j),Math.max(i,j)+1);
       if (i>j) path.reverse();
       chain=path.map(p=>({node:{p}}));
+    }
+    if (!chain) {
+      chain=search(start,end,nearby,excluded,true);
+      // 반대 방향에서 진입하면 분기점에 도달하는 후보 순서가 달라진다.
+      if (!chain) {
+        const back=search(end,start,nearby,excluded,true);
+        if (back) chain=back.map(({node},i)=>({node,gap:back[i+1]?.gap})).reverse();
+      }
     }
     // 종착역 등 전후 역이 없는 쪽은 주변 선로의 방향만 참고한다.
     function tangent(p,q) {
@@ -225,7 +246,8 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
       });
     }
     fill(end,next && xy(next));
-    result.push({a,b,names:[...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
+    // 역명 정렬로 구간 방향이 뒤집혀도 병행 노선의 좌우 순서는 유지한다.
+    result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
   }
   return result;
 }
