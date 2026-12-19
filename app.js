@@ -106,12 +106,22 @@ const select = (label, list, v, f) =>
 document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.platform) return selectPlatform(b);
   if (b.dataset.tab) go(+b.dataset.tab);
   else actions[b.dataset.act]?.();
   persistRide();
 };
-document.onchange = (e) => actions[e.target.dataset.change]?.(e.target.value);
+document.onchange = ({target}) => {
+  if (target.matches(".platformFilter")) {
+    const guide = target.closest(".platformGuide");
+    for (const section of guide.querySelectorAll(".platformLine")) {
+      for (const row of section.querySelectorAll(".platformDirection"))
+        row.hidden = !!target.value && !row.dataset.numbers.split(",").includes(target.value);
+      section.hidden = !section.querySelector(".platformDirection:not([hidden])");
+    }
+    return;
+  }
+  actions[target.dataset.change]?.(target.value);
+};
 const minutes = (precise = false) => {
   let d = new Date();
   return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 + (precise ? d.getMilliseconds() / 60000 : 0);
@@ -1148,23 +1158,31 @@ let sheetOpen = false;
 function platformGuide(n) {
   const entries = Object.entries(stations[n].metroGuide || {});
   if (!entries.length) return "<h2>전철 승강장 안내</h2><p>노선별 승강장 정보 미제공</p>";
-  const tabs = entries.map(([number], i) =>
-    `<button aria-label="${number}번 승강장" aria-pressed="${!i}" data-platform="${number}">${number}</button>`).join("");
-  const cards = entries.map(([number, rows], i) =>
-    `<div class="platformCard" data-number="${number}" ${i ? "hidden" : ""}>
-      <b>${number}</b><div>${rows.map(({line, via}) =>
-        `<div class="platformLine"><strong style="--rail:${lines[line].color}">${esc(line)}</strong>
-        <span>${via === null ? "방면 미제공" : via.length ? esc(via.join(" · ")) + " <b>방면</b>" : "당역종착"}</span></div>`
-      ).join("")}</div></div>`).join("");
-  return `<section class="platformGuide"><div><h2>전철 승강장 안내</h2><small>총 ${entries.length}개 승강장</small></div>
-    <div class="platformNos" role="group" aria-label="승강장 선택">${tabs}</div>${cards}</section>`;
-}
-function selectPlatform(button) {
-  const guide = button.closest(".platformGuide");
-  guide.querySelectorAll("[data-platform]").forEach(b =>
-    b.setAttribute("aria-pressed", String(b === button)));
-  guide.querySelectorAll(".platformCard").forEach(card =>
-    card.hidden = card.dataset.number !== button.dataset.platform);
+  // 같은 노선에서도 경유지가 다르면 별도 방면으로 유지한다.
+  const groups = new Map();
+  for (const [number, rows] of entries) for (const {line, via} of rows) {
+    if (!groups.has(line)) groups.set(line, new Map());
+    const directions = groups.get(line), key = JSON.stringify(via);
+    if (!directions.has(key)) directions.set(key, {via, numbers:new Set()});
+    directions.get(key).numbers.add(number);
+  }
+  const filter = entries.length > 1 ? `<select class="platformFilter" aria-label="승강장 번호로 찾기">
+    <option value="">전체 승강장</option>
+    ${entries.map(([n]) => `<option value="${esc(n)}">${esc(n)}번 승강장</option>`).join("")}
+  </select>` : "";
+  const list = [...groups].map(([name, directions]) =>
+    `<section class="platformLine">
+      <h3 style="--rail:${lines[name].color}">${esc(name)}</h3>
+      ${[...directions.values()].map(({via,numbers}) => {
+        const stops = via?.length ? esc(via.join(" · ")) + " 방면" :
+          via === null ? "방면 미제공" : "당역종착";
+        return `<div class="platformDirection" data-numbers="${esc([...numbers].join(","))}">
+          <span>${stops}</span><b>${esc([...numbers].join("·"))}번</b></div>`;
+      }).join("")}
+    </section>`).join("");
+  return `<section class="platformGuide">
+    <div class="platformTitle"><h2>전철 승강장 안내</h2>${filter}</div>
+    <div aria-live="polite">${list}</div></section>`;
 }
 
 function sheetContent(n, name) {
