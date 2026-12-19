@@ -30,7 +30,7 @@ function fitPanel() {
 fitPanel();
 new ResizeObserver(fitPanel).observe(navBar);
 import {
-  stationApproaches, boardColumns,
+  stationApproaches, platformLane, boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -1219,15 +1219,24 @@ function sheetContent(n, name) {
   </section>`;
 }
 // 노선도와 역 상세는 동일한 전철 구간을 사용하고, 화면과 겹치는 경로만 그린다.
-function paintNetwork(ctx, project, w, h, width, accepts = () => true) {
+function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
+  const platforms=new Map(), lanes=new Map();
+  const margin=z>=45000 ? 180 : 10;
   const visible = new Set(), stops = new Set();
   const strokes = [];
   for (const edge of traces.values()) {
     const [left,top] = project([edge.left,edge.top]);
     const [right,bottom] = project([edge.right,edge.bottom]);
-    if (right < -10 || left > w+10 || bottom < -10 || top > h+10) continue;
+    if (right < -margin || left > w+margin || bottom < -margin || top > h+margin) continue;
     const names = edge.names.filter(accepts);
     if (!names.length) continue;
+    if (z>=45000 && names.length>1 && edge.ends?.[1]) {
+      const end=edge.ends[0].group.names.size >= edge.ends[1].group.names.size ? 0 : 1;
+      const {group,side}=edge.ends[end];
+      const order=[...group.names];
+      const sign=end ? -side : side;
+      names.sort((a,b)=>sign*(order.indexOf(a)-order.indexOf(b)));
+    }
     const path = edge.points.map(project);
     stops.add(edge.a);
     stops.add(edge.b);
@@ -1245,7 +1254,19 @@ function paintNetwork(ctx, project, w, h, width, accepts = () => true) {
         const k = offset*taper/(Math.hypot(dx,dy)||1);
         return [x-dy*k,y+dx*k];
       }) : path;
-      strokes.push({lane, color:lines[name].color, gaps:edge.gaps});
+      const stroke=z>=45000 && edge.ends?.[0] && edge.ends[1]
+        ? platformLane(edge,name,path,lane,z,accepts) : {lane,gaps:edge.gaps};
+      stroke.color=lines[name].color;
+      strokes.push(stroke);
+      if (stroke.bars) {
+        if (!lanes.has(edge)) lanes.set(edge,new Map());
+        lanes.get(edge).set(name,stroke.lane);
+        stroke.bars.forEach((bar,i)=>{
+          const station=i ? edge.b : edge.a;
+          if (!platforms.has(station)) platforms.set(station,new Map());
+          platforms.get(station).set(edge.ends[i].group.angle+"|"+name,{...bar,color:stroke.color});
+        });
+      }
     }
   }
   ctx.save();
@@ -1272,8 +1293,17 @@ function paintNetwork(ctx, project, w, h, width, accepts = () => true) {
       }
     }
   }
+  ctx.lineCap="butt";
+  for (const group of platforms.values()) for (const {x,y,u,v,half,width,color} of group.values()) {
+    ctx.beginPath();
+    ctx.moveTo(x-u*half,y-v*half);
+    ctx.lineTo(x+u*half,y+v*half);
+    ctx.strokeStyle=color;
+    ctx.lineWidth=width;
+    ctx.stroke();
+  }
   ctx.restore();
-  return {visible,stops};
+  return {visible,stops,platforms,lanes};
 }
 
 function stationPreview() {
@@ -1315,7 +1345,7 @@ function stationPreview() {
   const z = 256*2**level/360;
   const project = ([u,v]) => [w/2+(u-x)*z,h/2+(v-y)*z];
   drawBasemap(ctx,project,z,w,h,document.documentElement.dataset.theme==="다크");
-  const {visible,stops} = paintNetwork(ctx,project,w,h,Math.max(1.4,Math.min(5,level-9)));
+  const {visible,stops,platforms} = paintNetwork(ctx,project,w,h,Math.max(1.4,Math.min(5,level-9)),z);
   host.dataset.lines = [...visible].join("|");
   const labels = [];
   for (const n of new Set([selected,...stops])) {
@@ -1324,7 +1354,7 @@ function stationPreview() {
     const active = n===selected;
     const colors = stations[n].lines.filter(l=>visible.has(l)).map(l=>lines[l].color);
     const radius = active ? 9 : 4;
-    if (!platformSymbol(ctx,n,a,b,z,visible,active && host.dataset.line)) {
+    if (!platforms.has(n)) {
       ctx.beginPath();
       ctx.arc(a,b,radius,0,2*Math.PI);
       ctx.fillStyle = "white";
@@ -1669,42 +1699,14 @@ window.addEventListener("online", () => {
 });
 let tracks, loadingTracks;
 const traces = new Map();
-let platformAxes = new Map();
-function platformSymbol(ctx,n,x,y,z,visible,highlight) {
-  if (z<45000) return 0;
-  const groups=platformAxes.get(n) || [];
-  const half=Math.min(116,z*.0007);
-  let drawn=false;
-  for (const group of groups) {
-    const names=[...group.names].filter(name=>visible.has(name));
-    if (!names.length) continue;
-    drawn=true;
-    ctx.save();
-    ctx.translate(x,y);
-    ctx.rotate(group.angle);
-    const size=names.length===1 ? 12 : 7;
-    const top=-names.length*size/2;
-    ctx.fillStyle="white";
-    ctx.fillRect(-half-2,top-2,2*half+4,-2*top+4);
-    names.forEach((name,i)=>{
-      ctx.fillStyle=lines[name].color;
-      ctx.fillRect(-half,top+i*size,2*half,size-.6);
-      if (name===highlight) {
-        ctx.fillStyle="white";
-        ctx.fillRect(-half+4,top+i*size+size/2-1,2*half-8,2);
-      }
-    });
-    ctx.restore();
-  }
-  return drawn ? half : 0;
-}
+
 function loadTracks() {
   if (tracks || loadingTracks) return;
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
       for (const edge of payload.traces) edge.points=edge.points.map(mercator);
-      platformAxes=stationApproaches(payload.traces);
+      stationApproaches(payload.traces);
       for (const edge of payload.traces) {
         const points = edge.points;
         const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -1997,6 +1999,7 @@ function setupMap() {
     ctx.lineCap = "round";
     const platformLines = new Set(ls.map(l=>l.name).filter(n=>!focus || n===focus));
     if (geo) drawBasemap(ctx, projectPoint, z, w, h, document.documentElement.dataset.theme === "다크");
+    let network;
     if (geo && tracks) {
       let visible = 0;
       const tx = w / 2 + dx - center[0] * z,
@@ -2022,7 +2025,7 @@ function setupMap() {
       ctx.globalAlpha = .35;
       ctx.stroke();
       ctx.globalAlpha = 1;
-      paintNetwork(ctx,projectPoint,w,h,Math.max(1.45,Math.min(5,Math.log2(z)-7)),n=>platformLines.has(n));
+      network=paintNetwork(ctx,projectPoint,w,h,Math.max(1.45,Math.min(5,Math.log2(z)-7)),z,n=>platformLines.has(n));
     }
     const detail = geo ? zoom > 3 || focus : z >= 4;
     const close = !geo && z >= 5;
@@ -2122,11 +2125,10 @@ function setupMap() {
         if (!pts[a] || !pts[b]) return [];
         const key = segmentKey(a, b);
         if (geo) {
-          if (!path.length) path.push(xy(a));
           const trace = traces.get(key);
           if (!trace?.names.includes(t.line)) return [];
-          const points = a===trace.a ? trace.points : [...trace.points].reverse();
-          path.push(...points.slice(1).map(projectPoint));
+          const lane=network?.lanes.get(trace)?.get(t.line) ?? trace.points.map(projectPoint);
+          path.push(...(a===trace.a ? lane : [...lane].reverse()));
         } else {
           const edge = edges.get(key);
           if (!edge?.names.includes(t.line)) return [];
@@ -2289,7 +2291,7 @@ function setupMap() {
       const step = close ? 6 : 4;
       const half = transfer && detail ? ((routes.length - 1) * step) / 2 : 0;
       const size = close ? 5.8 : 4;
-      const bar=geo && platformSymbol(ctx,n,x,y,z,platformLines,focus);
+      const bar=network?.platforms.get(n);
       hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half,bar]);
       if (!geo && transfer && detail) {
         ctx.save();
@@ -2753,7 +2755,7 @@ function setupMap() {
         const stop = t.s[p.i], next = t.s[p.i + 1];
         const path = runPath(t, p.i);
         const point = alongPath(path, stop.d, next.a, time) ??
-          (time <= stop.d ? xy(p.n) : null);
+          (time <= stop.d ? path[0] ?? xy(p.n) : null);
         if (pickedTrip === t.id) {
           const status = $(".trainProgress");
           const text = p.state === "정차" ? p.n + " 정차 중" :
@@ -2865,10 +2867,10 @@ function setupMap() {
     }
     const near = ([name, x, y, rx, ry,bar]) => {
         if (bar) {
-          const dx=e.offsetX-x, dy=e.offsetY-y;
-          return Math.min(...platformAxes.get(name).filter(g=>[...g.names].some(l=>!focus || l===focus)).map(({angle})=>{
-            const t=Math.max(-bar,Math.min(bar,dx*Math.cos(angle)+dy*Math.sin(angle)));
-            return Math.hypot(dx-t*Math.cos(angle),dy-t*Math.sin(angle));
+          return Math.min(...Array.from(bar.values(),({x,y,u,v,half,width})=>{
+            const dx=e.offsetX-x,dy=e.offsetY-y;
+            const t=Math.max(-half,Math.min(half,dx*u+dy*v));
+            return Math.max(0,Math.hypot(dx-t*u,dy-t*v)-width/2);
           }));
         }
         return Math.hypot(

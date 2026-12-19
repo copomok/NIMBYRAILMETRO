@@ -932,3 +932,24 @@ test("구로역 진입 선형과 승강장 축을 정렬하고 모든 역의 끝
     for (let k=1;k<=8;k++) assert.ok(d[k]>d[k-1]);
   }
 });
+
+import { platformLane } from "../geometry.mjs";
+test("병행 승강장 간격과 앞뒤 진입선 접선이 확대 배율과 무관하게 유지된다",()=>{
+  const points=Array.from({length:21},(_,i)=>[i*.0005,0]);
+  const edges=[0,1].map(i=>({a:i?"C":"A", b:"B", names:i?["Y","X"]:["X","Y"],
+    points:points.map(([x,y])=>[i?.02-x:x,y]),gaps:[[0,8]]}));
+  stationApproaches(edges);
+  for (const z of [46000,93000,370000]) {
+    const paths=edges.map(e=>e.names.map(name=>{
+      const path=e.points.map(p=>p.map(x=>x*z));
+      const {lane,bars,gaps}=platformLane(e,name,path,path,z,()=>true);
+      const {x,y,u,v,half}=bars[1];
+      assert.deepEqual(lane.at(-1),[x,y]);
+      assert.ok(lane.some(([a,b])=>Math.hypot(a-x-u*half,b-y-v*half)<1e-6));
+      assert.ok(gaps[0][1]<lane.length);
+      return lane.at(-1);
+    }));
+    assert.deepEqual(paths[0],paths[1].reverse());
+    assert.ok(Math.abs(paths[0][0][1]-paths[0][1][1])>9);
+  }
+});
