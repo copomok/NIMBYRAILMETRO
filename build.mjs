@@ -1,6 +1,6 @@
 import { scenery } from "./scenery.mjs";
 import { diagramRivers } from "./rivers.mjs";
-import { matchMetroStops } from "./source-map.mjs";
+import { matchMetroStops, metroShapes } from "./source-map.mjs";
 import { diagram, diagramPaths } from "./layout.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -87,7 +87,7 @@ for (const l of lines) {
   if (g?.m.length === l.stations.length)
     l.stations.forEach((n, i) => (stations[n].xy ??= g.m[i]));
 }
-matchMetroStops(
+const verified = matchMetroStops(
   lines,
   stations,
   JSON.parse(read("data/nimbi_ingame_line_routes.json")),
@@ -138,7 +138,7 @@ if (fs.existsSync(railPath)) {
   throw Error("Railrink 모듈을 찾지 못했습니다");
 const layout = diagram(lines);
 const mapSource = latestMap.source.sha256;
-fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry }));
+fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, shapes: metroShapes(geometry, stations, verified) }));
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],
@@ -178,6 +178,7 @@ const hash = createHash("sha256");
 for (const file of [
   "network.json",
   "tracks.json",
+  "basemap.json",
   "services.json",
   "index.html",
   "app.js",

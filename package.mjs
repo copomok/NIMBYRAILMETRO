@@ -17,6 +17,7 @@ for (const file of [
   "sw.js",
   "network.json",
   "tracks.json",
+  "basemap.json",
   "services.json",
 ])
   copyFileSync(file, "dist/" + file);

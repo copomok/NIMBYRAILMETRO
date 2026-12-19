@@ -5,6 +5,7 @@ export function matchMetroStops(lines, stations, exported, map) {
     throw Error("계통과 지도 저장 파일이 다릅니다.");
   const points = new Map(map.stations.map((p) => [p.id, p]));
   const refs = new Map();
+  const verified = new Set();
   for (const l of lines) {
     const pairs = new Set();
     for (const r of l.routes)
@@ -32,6 +33,7 @@ export function matchMetroStops(lines, stations, exported, map) {
           )
         )
           continue;
+        verified.add(JSON.stringify([l.name, ...pair.map(p => p.name).sort()]));
         for (const { id, name } of pair) {
           if (!refs.has(name)) refs.set(name, new Map());
           const ids = refs.get(name);
@@ -65,4 +67,50 @@ export function matchMetroStops(lines, stations, exported, map) {
       continue;
     s.game = { xy: [lon, lat], lines: [...matched] };
   }
+  return verified;
+}
+
+// 같은 저장본의 연속된 원시 선형 하나가 두 역을 지나는 경우만 후보로 삼는다.
+// 분기 그래프를 탐색하거나 별개 선형의 끝을 근접 거리로 연결하지 않는다.
+export function metroShapes(geometry, stations, pairs) {
+  const grid = new Map();
+  const cell = (x, y) => Math.floor(x * 200) + ":" + Math.floor(y * 200);
+  geometry.forEach((path, id) => path.forEach(([x, y], i) => {
+    const key = cell(x, y);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push([id, i]);
+  }));
+  const distance = ([x, y], [u, v]) => Math.hypot((x-u)*88000, (y-v)*111000);
+  const near = new Map();
+  function candidates(n) {
+    if (near.has(n)) return near.get(n);
+    const points = new Map();
+    const xy = stations[n].game.xy;
+    for (const dx of [-.005, 0, .005])
+      for (const dy of [-.005, 0, .005])
+        for (const [id, i] of grid.get(cell(xy[0]+dx, xy[1]+dy)) || []) {
+          const d = distance(xy, geometry[id][i]);
+          if (d < (points.get(id)?.d ?? 240)) points.set(id, { d, i });
+        }
+    near.set(n, points);
+    return points;
+  }
+  const result = {};
+  for (const key of pairs) {
+    const [line, a, b] = JSON.parse(key);
+    if (![a,b].every(n => stations[n].game?.lines.includes(line))) continue;
+    const direct = distance(stations[a].game.xy, stations[b].game.xy);
+    const matches = [];
+    for (const [id, from] of candidates(a)) {
+      const to = candidates(b).get(id);
+      if (!to || from.d + to.d > direct * .35) continue;
+      const step = Math.sign(to.i - from.i);
+      let total = from.d + to.d;
+      for (let i = from.i; i !== to.i; i += step)
+        total += distance(geometry[id][i], geometry[id][i + step]);
+      if (total < direct * 1.35) matches.push([id, from.i, to.i]);
+    }
+    if (matches.length === 1) result[key] = matches[0];
+  }
+  return result;
 }

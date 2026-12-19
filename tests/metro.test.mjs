@@ -785,3 +785,46 @@ test("서울에서 장신대까지 세 노선이 종로1가와 종로5가에서 
     assert.equal(axes.size, 3);
   }
 });
+
+import { alongPath, mercator, mappedStops } from "../geometry.mjs";
+import { metroShapes } from "../source-map.mjs";
+
+test("열차는 출발 전 정차하고 출발 후 꺾인 선형의 거리에 비례해 이동한다", () => {
+  const path = [[0,0],[0,3],[0,3],[7,3]];
+  assert.deepEqual(alongPath(path, 10, 20, 9), [0,0]);
+  assert.deepEqual(alongPath(path, 10, 20, 12), [0,2]);
+  assert.deepEqual(alongPath(path, 10, 20, 15), [2,3]);
+  assert.deepEqual(alongPath(path, 10, 20, 20), [7,3]);
+  assert.deepEqual(alongPath([...path].reverse(), 10, 20, 15), [2,3]);
+  assert.deepEqual(mercator([0, 0]).map(Math.abs), [0,0]);
+  assert.ok(mercator([127,38])[1] < mercator([127,37])[1]);
+});
+
+test("순환선 양방향과 급행을 포함한 모든 연속 정차역 사이에 해당 노선의 도식 경로가 있다", () => {
+  const edges = diagramSegments(data.lines);
+  for (const line of data.lines) {
+    const pairs = new Set();
+    for (const {s} of db.byLine.get(line.name) || [])
+      for (let i = 1; i < s.length; i++)
+        pairs.add(JSON.stringify([s[i-1].n, s[i].n]));
+    for (const key of pairs) {
+      const [a,b] = JSON.parse(key);
+      const nodes = mappedStops(line, a, b);
+      assert.equal(nodes[0], a);
+      assert.equal(nodes.at(-1), b);
+      for (let i = 1; i < nodes.length; i++)
+        assert.ok(edges.get(segmentKey(nodes[i-1], nodes[i])).names.includes(line.name));
+    }
+  }
+});
+
+test("지리 지도는 대조된 전철 구간에서 단일 선형만 채택하고 끊긴 선로나 중복 후보를 연결하지 않는다", () => {
+  const a = [127,37], b = [127.02,37], mid = [127.01,37];
+  const stations = { A:{game:{xy:a,lines:["L"]}}, B:{game:{xy:b,lines:["L"]}} };
+  const key = JSON.stringify(["L","A","B"]);
+  const match = geometry => metroShapes(geometry, stations, [key]);
+  assert.deepEqual(match([[a,mid,b]])[key], [0,0,2]);
+  assert.deepEqual(match([[a,mid],[mid,b]]), {});
+  assert.deepEqual(match([[a,mid,b],[b,mid,a]]), {});
+  assert.deepEqual(match([[a,[128,37],b]]), {});
+});
