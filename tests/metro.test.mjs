@@ -953,3 +953,33 @@ test("병행 승강장 간격과 앞뒤 진입선 접선이 확대 배율과 무
     assert.ok(Math.abs(paths[0][0][1]-paths[0][1][1])>9);
   }
 });
+
+test("수영역 포함 전 역에서 같은 노선 승강장을 하나로 연결하고 역 앞 급회전을 방지",()=>{
+  const edges=tracks.traces.map(e=>({...e,points:e.points.map(mercator)}));
+  const axes=stationApproaches(edges);
+  assert.equal(axes.get("수영").length,2);
+  for (const [station,groups] of axes) {
+    const names=groups.flatMap(g=>[...g.names]);
+    assert.equal(names.length,new Set(names).size,station);
+  }
+  for (const z of [46603,93206,186412,372824]) for (const e of edges) {
+    const path=e.points.map(p=>p.map(x=>x*z));
+    for (const line of e.names) {
+      const {lane}=platformLane(e,line,path,path,z,()=>true);
+      for (const station of [e.a,e.b]) {
+        if (station===e.b) lane.reverse();
+        let previous, distance=0;
+        for (let i=1;i<lane.length && distance<z*.0031;i++) {
+          const dx=lane[i][0]-lane[i-1][0],dy=lane[i][1]-lane[i-1][1];
+          const span=Math.hypot(dx,dy);
+          if (span<.001) continue;
+          const angle=Math.atan2(dy,dx);
+          if (previous!==undefined)
+            assert.ok(Math.cos(angle-previous)>Math.cos(40*Math.PI/180),station+" "+line);
+          previous=angle;
+          distance+=span;
+        }
+      }
+    }
+  }
+});
