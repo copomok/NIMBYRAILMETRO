@@ -451,6 +451,11 @@ function platformGroups(edges) {
         Math.cos(first)-Math.cos(second));
       let axis=axes.find(g=>Math.abs(Math.cos(g.angle-angle))>.88);
       if (!axis) axes.push(axis={angle,lines:new Set(),names:new Set()});
+      // 양쪽 진입 방향이 같은 쪽으로 기울면 승강장도 완만하게 휜다.
+      if (best<-.35 && axis.bend===undefined) {
+        const drift=(Math.sin(first-axis.angle)+Math.sin(second-axis.angle))/2;
+        axis.bend=Math.abs(drift)<.08 ? 0 : Math.max(-.13,Math.min(.13,drift*.35));
+      }
       for (const n of lines) axis.lines.add(n);
     }
     stations.set(station,axes);
@@ -546,10 +551,11 @@ export function platformLane(edge, line, path, lane, z, accepts) {
     const u=Math.cos(group.angle),v=Math.sin(group.angle);
     const [x,y]=path[index ? path.length-1 : 0];
     const half=Math.min(104,z*.00064,z*group.limit);
-    return {x:x-v*offset,y:y+u*offset,u:u*side,v:v*side,half,width};
+    const bend=(group.bend || 0)*half;
+    return {x:x-v*offset,y:y+u*offset,u:u*side,v:v*side,half,width,bx:-v*bend,by:u*bend};
   });
   const points=[], indices=[];
-  const joins=bars.map(({x,y,u,v,half},end)=>{
+  const joins=bars.map(({x,y,u,v,half,bx,by},end)=>{
     let reach=Math.min(total*.46,Math.max(half*3,z*.0036));
     // 역 진입부에 원본 선로의 짧은 역행 구간이 있으면 그 너머에서 합류한다.
     const maxReach=Math.min(total*.46,z*.009);
@@ -561,7 +567,7 @@ export function platformLane(edge, line, path, lane, z, accepts) {
       const target=lane[i].map((a,k)=>a+f*(lane[i+1][k]-a));
       const tangent=lane[i].map((a,k)=>(lane[i+1][k]-a)*(end?-1:1));
       const norm=Math.hypot(...tangent)||1;
-      const from=[x+half*u,y+half*v];
+      const from=[x+half*u+bx,y+half*v+by];
       const dx=target[0]-from[0], dy=target[1]-from[1];
       const span=Math.hypot(dx,dy);
       if (reach<maxReach && (span<reach*.52 || dx*u+dy*v<span*.25 ||
@@ -570,27 +576,34 @@ export function platformLane(edge, line, path, lane, z, accepts) {
         continue;
       }
       const handle=Math.min(reach-half,span)*.37;
-      return {reach,from,target,exit:tangent.map(a=>a/norm),handle};
+      return {reach,from,target,entry:[u+2*bx/half,v+2*by/half],exit:tangent.map(a=>a/norm),handle};
     }
   });
   function add(i,t) {
     const d=lengths[i]+t*(lengths[i+1]-lengths[i]);
     const end=d>total/2 ? 1 : 0;
     const {x,y,u,v,half}=bars[end], distance=end ? total-d : d;
-    const {reach,from,target,exit,handle}=joins[end];
-    if (distance<=half) points.push([x+distance*u,y+distance*v]);
+    const {reach,from,target,entry,exit,handle}=joins[end];
+    if (distance<=half) {
+      const f=(distance/half)**2;
+      points.push([x+distance*u+bars[end].bx*f,y+distance*v+bars[end].by*f]);
+    }
     else if (distance>=reach) points.push(lane[i].map((a,k)=>a+t*(lane[i+1][k]-a)));
     else {
       // 승강장 끝과 원본 선로에서 각각 접선이 연속인 베지어 곡선.
       const r=(distance-half)/(reach-half), q=1-r;
       points.push(from.map((a,k)=>a+(target[k]-a)*r*r*(3-2*r)
-        +3*handle*r*q*(q*(k?v:u)-r*exit[k])));
+        +3*handle*r*q*(q*entry[k]-r*exit[k])));
     }
   }
   for (let i=0;i<path.length-1;i++) {
     indices.push(points.length);
     add(i,0);
     const span=lengths[i+1]-lengths[i];
+    for (let j=1;j<10;j++) {
+      const d=bars[0].half*j/10;
+      if (d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
+    }
     for (let j=1;j<24;j++) {
       const d=bars[0].half+(joins[0].reach-bars[0].half)*(j-1)/22;
       if (d<total/2 && d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
@@ -598,6 +611,10 @@ export function platformLane(edge, line, path, lane, z, accepts) {
     for (let j=23;j>0;j--) {
       const d=total-bars[1].half-(joins[1].reach-bars[1].half)*(j-1)/22;
       if (d>=total/2 && d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
+    }
+    for (let j=9;j>0;j--) {
+      const d=total-bars[1].half*j/10;
+      if (d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
     }
   }
   indices.push(points.length);

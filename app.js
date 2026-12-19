@@ -1068,9 +1068,10 @@ function locate(n) {
   go(1);
 }
 // 노선 표지에서만 접미사를 줄이고, 접근성 이름과 내부 키는 원문을 유지한다.
+const lineAbbreviation=k=>k.match(/^(?:광주)?(\d+)호선$/)?.[1] ?? k.replace(/선$/, "");
 function lineSign(k, active) {
   const color = lines[k].color;
-  const label = k.match(/^(?:광주)?(\d+)호선$/)?.[1] ?? k.replace(/선$/, "");
+  const label = lineAbbreviation(k);
   return `<button data-act="${bind(() => {
     bandLine = k;
     if (focus) focus = k;
@@ -1294,16 +1295,49 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
     }
   }
   ctx.lineCap="butt";
-  for (const group of platforms.values()) for (const {x,y,u,v,half,width,color} of group.values()) {
+  for (const group of platforms.values()) for (const {x,y,u,v,half,width,color,bx,by} of group.values()) {
     ctx.beginPath();
-    ctx.moveTo(x-u*half,y-v*half);
-    ctx.lineTo(x+u*half,y+v*half);
+    ctx.moveTo(x-u*half+bx,y-v*half+by);
+    ctx.quadraticCurveTo(x-bx,y-by,x+u*half+bx,y+v*half+by);
     ctx.strokeStyle=color;
     ctx.lineWidth=width;
     ctx.stroke();
   }
   ctx.restore();
   return {visible,stops,platforms,lanes};
+}
+
+// 확대 지도는 선택한 노선의 승강장 중심에 안내 표지를 둔다.
+function platformLabel(ctx,station,bars,preferred) {
+  const line=bars.has(preferred) ? preferred : bars.keys().next().value;
+  const {x,y,color}=bars.get(line);
+  const sign=lineAbbreviation(line);
+  const title=station.endsWith("역") ? station : station+"역";
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.font="bold 12px system-ui";
+  const w=Math.max(22,Math.ceil(ctx.measureText(sign).width)+12);
+  ctx.beginPath();
+  ctx.roundRect(-w/2,-11,w,22,11);
+  ctx.fillStyle="#fff";
+  ctx.fill();
+  ctx.strokeStyle=color;
+  ctx.lineWidth=2;
+  ctx.stroke();
+  ctx.fillStyle=contrast(color)==="white" ? color : "#182131";
+  ctx.fillText(sign,0,0);
+  ctx.font="bold 13px system-ui";
+  ctx.lineJoin="round";
+  ctx.strokeStyle="#fff";
+  ctx.lineWidth=4;
+  ctx.strokeText(title,0,22);
+  ctx.fillStyle="#152236";
+  ctx.fillText(title,0,22);
+  const width=ctx.measureText(title).width;
+  ctx.restore();
+  return [x-width/2,y+28,width,station];
 }
 
 function stationPreview() {
@@ -1354,7 +1388,10 @@ function stationPreview() {
     const active = n===selected;
     const colors = stations[n].lines.filter(l=>visible.has(l)).map(l=>lines[l].color);
     const radius = active ? 9 : 4;
-    if (!platforms.has(n)) {
+    if (platforms.has(n)) {
+      platformLabel(ctx,n,platforms.get(n),active && host.dataset.line);
+      continue;
+    } else {
       ctx.beginPath();
       ctx.arc(a,b,radius,0,2*Math.PI);
       ctx.fillStyle = "white";
@@ -1980,9 +2017,11 @@ function setupMap() {
         Math.min(w - menu.offsetWidth - 4, x - menu.offsetWidth / 2),
       );
       menu.style.left = left + "px";
-      menu.style.top = y + "px";
+      const clearance=geo && z>=45000 ? 14+7*(stations[selected].lines.length-1) : 0;
+      const below=y<menu.offsetHeight+20+clearance;
+      menu.style.top = (y+(below && clearance ? clearance+18 : -clearance)) + "px";
       menu.style.setProperty("--tip", x - left + "px");
-      menu.classList.toggle("below", y < menu.offsetHeight + 20);
+      menu.classList.toggle("below", below);
       menu.hidden = x < 0 || x > w || y < 0 || y > h;
       if (!menu.hidden) {
         const box = menu.getBoundingClientRect();
@@ -2293,6 +2332,11 @@ function setupMap() {
       const size = close ? 5.8 : 4;
       const bar=network?.platforms.get(n);
       hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half,bar]);
+      if (bar) {
+        const preferred=[n===selected && bandLine,focus,...stations[n].lines].find(k=>bar.has(k));
+        labels.push(platformLabel(ctx,n,bar,preferred));
+        continue;
+      }
       if (!geo && transfer && detail) {
         ctx.save();
         ctx.translate(x, y);
@@ -2867,10 +2911,10 @@ function setupMap() {
     }
     const near = ([name, x, y, rx, ry,bar]) => {
         if (bar) {
-          return Math.min(...Array.from(bar.values(),({x,y,u,v,half,width})=>{
+          return Math.min(...Array.from(bar.values(),({x,y,u,v,half,width,bx,by})=>{
             const dx=e.offsetX-x,dy=e.offsetY-y;
             const t=Math.max(-half,Math.min(half,dx*u+dy*v));
-            return Math.max(0,Math.hypot(dx-t*u,dy-t*v)-width/2);
+            return Math.max(0,Math.hypot(dx-t*u-bx*(t/half)**2,dy-t*v-by*(t/half)**2)-width/2);
           }));
         }
         return Math.hypot(

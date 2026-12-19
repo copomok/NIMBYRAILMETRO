@@ -983,3 +983,21 @@ test("수영역 포함 전 역에서 같은 노선 승강장을 하나로 연결
     }
   }
 });
+
+test("곡선 승강장의 양쪽 선로가 동일한 중심과 휘어진 승강장 끝에 연결된다",()=>{
+  const edges=[-1,1].map(sign=>({
+    a:"A", b:String(sign), names:["L"], gaps:[],
+    points:[[0,0],[sign*.004,.0015],[sign*.01,.004]]
+  }));
+  stationApproaches(edges);
+  const lanes=edges.map(e=>{
+    const path=e.points.map(p=>p.map(x=>x*93000));
+    return platformLane(e,"L",path,path,93000,()=>true);
+  });
+  const [left,right]=lanes.map(l=>l.bars[0]);
+  assert.ok(Math.abs(left.by)>1);
+  assert.equal(left.by,right.by);
+  assert.deepEqual(lanes[0].lane[0],lanes[1].lane[0]);
+  for (const {lane,bars:[{x,y,u,v,half,bx,by}]} of lanes)
+    assert.ok(lane.some(([a,b])=>Math.hypot(a-x-u*half-bx,b-y-v*half-by)<1e-6));
+});
