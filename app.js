@@ -1185,93 +1185,147 @@ function sheetContent(n, name) {
   </div>
   <section class="sheetInfo"><h2>역 위치</h2>
     <div class="stationPreview" data-line="${esc(name)}" data-color="${lines[name].color}">
+      <div class="previewControls">
+        <button aria-label="주변 지도 확대" data-zoom="1">+</button>
+        <button aria-label="주변 지도 축소" data-zoom="-1">−</button>
+        <button aria-label="선택한 역으로 복귀" data-zoom="0">${glyph("pin")}</button>
+      </div>
       <div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · 통계청 2013</div>
     </div>
-    <small class="trackNote">점선은 역 좌표를 이은 추정 구간입니다.</small>
+    <small class="trackNote">원본 선로 기반 재구성 · 흰 점선은 보완 구간입니다.</small>
     ${stationLocation(n, s)}
     ${platformGuide(n)}
     <p>출입구 및 빠른 하차 위치 정보 미제공</p>
     ${btn("주변 역 보기 ›", () => { prefs.near = n; save(); go("근처"); }, "chip")}
   </section>`;
 }
+// 노선도와 역 상세는 동일한 전철 구간을 사용하고, 화면과 겹치는 경로만 그린다.
+function paintNetwork(ctx, project, w, h, width, accepts = () => true) {
+  const visible = new Set(), stops = new Set();
+  const strokes = [];
+  for (const edge of traces.values()) {
+    const [left,top] = project([edge.left,edge.top]);
+    const [right,bottom] = project([edge.right,edge.bottom]);
+    if (right < -10 || left > w+10 || bottom < -10 || top > h+10) continue;
+    const names = edge.names.filter(accepts);
+    if (!names.length) continue;
+    const path = edge.points.map(project);
+    stops.add(edge.a);
+    stops.add(edge.b);
+    for (const [i,name] of names.entries()) {
+      visible.add(name);
+      const offset = (i-(names.length-1)/2)*(width+1);
+      const lane = offset ? path.map(([x,y],j) => {
+        const a = path[Math.max(0,j-1)], b = path[Math.min(path.length-1,j+1)];
+        const dx = b[0]-a[0], dy = b[1]-a[1];
+        const k = offset/(Math.hypot(dx,dy)||1);
+        return [x-dy*k,y+dx*k];
+      }) : path;
+      strokes.push({lane, color:lines[name].color, gaps:edge.gaps});
+    }
+  }
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const halo of [true,false]) {
+    for (const {lane,color,gaps} of strokes) {
+      ctx.lineWidth = width + (halo ? 2 : 0);
+      ctx.strokeStyle = halo ? "rgba(255,255,255,.9)" : color;
+      ctx.beginPath();
+      for (const p of lane) ctx.lineTo(...p);
+      ctx.stroke();
+      if (!halo && width>=2) {
+        ctx.save();
+        ctx.setLineDash([2,5]);
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = width*.55;
+        for (const [a,b] of gaps) {
+          ctx.beginPath();
+          for (let k=a;k<=b;k++) ctx.lineTo(...lane[k]);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+  }
+  ctx.restore();
+  return {visible,stops};
+}
+
 function stationPreview() {
   const host = $(".stationPreview");
   if (!sheetOpen || !host || !selected) return;
-  const canvas = host.querySelector("canvas") || document.createElement("canvas");
-  if (!canvas.isConnected) host.prepend(canvas);
+  let canvas = host.querySelector("canvas");
   const w = host.clientWidth, h = host.clientHeight;
   if (!w || !h) return;
+  const point = n => mercator(stations[n].game?.xy ?? stations[n].xy);
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-label",selected+"역 주변 전체 전철 노선도");
+    host.prepend(canvas);
+    host.view = {center:point(selected),level:15};
+    let drag;
+    canvas.onpointerdown = e => {
+      canvas.setPointerCapture(e.pointerId);
+      drag = [e.clientX,e.clientY,...host.view.center];
+    };
+    canvas.onpointermove = e => {
+      if (!drag) return;
+      const z = 256*2**host.view.level/360;
+      host.view.center = [drag[2]-(e.clientX-drag[0])/z,drag[3]-(e.clientY-drag[1])/z];
+      stationPreview();
+    };
+    canvas.onpointercancel = canvas.onpointerup = () => { drag = null; };
+    for (const b of host.querySelectorAll("button")) b.onclick = () => {
+      const delta = Number(b.dataset.zoom);
+      if (!delta) host.view = {center:point(selected),level:15};
+      else host.view.level = Math.max(6,Math.min(17,host.view.level+delta));
+      stationPreview();
+    };
+  }
   const ctx = canvas.getContext("2d");
   canvas.width = w * devicePixelRatio;
   canvas.height = h * devicePixelRatio;
-  ctx.scale(devicePixelRatio, devicePixelRatio);
-  const point = n => mercator(stations[n].game?.xy ?? stations[n].xy);
-  const [x,y] = point(selected);
-  const line = lines[host.dataset.line];
-  const links = stationNeighbors(line, selected).flat().map(n => {
-    const [u,v] = point(n);
-    const shape = shapes?.[JSON.stringify([line.name, ...[n, selected].sort()])];
-    return { n, u, v, shape };
-  });
-  const z = Math.min(256 * 2 ** 15 / 360, ...links.flatMap(({u,v}) =>
-    [(w/2-31)/Math.abs(u-x), (h/2-34)/Math.abs(v-y)]));
-  const project = ([u,v]) => [w/2 + (u-x)*z, h/2 + (v-y)*z];
-  drawBasemap(ctx, project, z, w, h, document.documentElement.dataset.theme === "다크");
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  function stroke(points, color, width, dashed = false) {
+  ctx.scale(devicePixelRatio,devicePixelRatio);
+  const {center:[x,y],level} = host.view;
+  const z = 256*2**level/360;
+  const project = ([u,v]) => [w/2+(u-x)*z,h/2+(v-y)*z];
+  drawBasemap(ctx,project,z,w,h,document.documentElement.dataset.theme==="다크");
+  const {visible,stops} = paintNetwork(ctx,project,w,h,Math.max(1.4,Math.min(5,level-9)));
+  host.dataset.lines = [...visible].join("|");
+  const labels = [];
+  for (const n of new Set([selected,...stops])) {
+    const [a,b] = project(point(n));
+    if (a<0 || a>w || b<0 || b>h || (level<10 && n!==selected)) continue;
+    const active = n===selected;
+    const colors = stations[n].lines.filter(l=>visible.has(l)).map(l=>lines[l].color);
+    const radius = active ? 9 : 4;
     ctx.beginPath();
-    for (const p of points) ctx.lineTo(...project(p));
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.setLineDash(dashed ? [5, 5] : []);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  for (const {n, u, v, shape} of links) {
-    if (shape) {
-      const [id, a, b] = shape;
-      const path = tracks[id].points.slice(Math.min(a,b), Math.max(a,b)+1);
-      if ((selected < n) !== (a < b)) path.reverse();
-      stroke([[x,y],path[0]], line.color, 3, true);
-      stroke(path, line.color, 4);
-      stroke([path.at(-1),[u,v]], line.color, 3, true);
-    } else stroke([[x,y],[u,v]], line.color, 3, true);
-  }
-  host.dataset.segments = links.length;
-  ctx.font = "600 12px system-ui";
-  ctx.textAlign = "center";
-  for (const {n,u,v} of links) {
-    const [a,b] = project([u,v]);
-    ctx.beginPath();
-    ctx.arc(a,b,5,0,Math.PI*2);
+    ctx.arc(a,b,radius,0,2*Math.PI);
     ctx.fillStyle = "white";
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = line.color;
+    ctx.lineWidth = active ? 3 : 2;
+    ctx.strokeStyle = colors.length===1 ? colors[0] : "#203047";
     ctx.stroke();
-    const pad = ctx.measureText(n).width/2 + 4;
-    const left = Math.max(pad,Math.min(w-pad,a));
-    const top = b < h/2 || b > h-50 ? b-11 : b+21;
+    if (active) {
+      ctx.beginPath();
+      ctx.arc(a,b,5,0,2*Math.PI);
+      ctx.fillStyle = host.dataset.color;
+      ctx.fill();
+    }
+    ctx.font = (active ? "bold 14px" : "600 12px")+" system-ui";
+    const width = ctx.measureText(n).width;
+    const left = a+radius+5+width<w-46 ? a+radius+5 : a-radius-width-5;
+    const top = b<26 ? b+20 : b-8;
+    if (!active && (left<2 || left+width>w-45 || top>h-20 ||
+      labels.some(([x,y,r])=>Math.abs(y-top)<18 && left<r+4 && left+width>x-4))) continue;
+    labels.push([left,top,left+width]);
     ctx.strokeStyle = "white";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.strokeText(n,left,top);
     ctx.fillStyle = "#182037";
     ctx.fillText(n,left,top);
   }
-  ctx.translate(w/2, h/2);
-  ctx.fillStyle = host.dataset.color;
-  ctx.strokeStyle = "white";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(0, 0, 8, 0, 2*Math.PI);
-  ctx.fill();
-  ctx.stroke();
-  ctx.font = "bold 14px system-ui";
-  ctx.textAlign = "center";
-  ctx.strokeText(selected, 0, -16);
-  ctx.fillStyle = "#182037";
-  ctx.fillText(selected, 0, -16);
 }
 
 function expandStation(open) {
@@ -1496,7 +1550,7 @@ function mapPage() {
     ) +
     "<small>" +
     (mapMode === "지리"
-      ? "회색은 기차 포함 전체 선로 · 점선과 열차 위치는 역 좌표 기반 추정"
+      ? "회색은 기차 포함 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
       : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
     " · 노선 선택 시 사각형은 급행 정차 · 열차를 눌러 시간표 기반 운행 구간 확인</small>" +
     (pickedTrip ? mapTrainPanel(trip) : selected ? stationPanel(selected) : "")
@@ -1587,13 +1641,21 @@ window.addEventListener("online", () => {
   for (const [key, img] of tiles) if (img.failed) tiles.delete(key);
   refreshTiles();
 });
-let tracks, loadingTracks, shapes;
+let tracks, loadingTracks;
+const traces = new Map();
 function loadTracks() {
   if (tracks || loadingTracks) return;
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
-      shapes = payload.shapes;
+      for (const edge of payload.traces) {
+        const points = edge.points.map(mercator);
+        const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+        traces.set(segmentKey(edge.a,edge.b), {
+          ...edge, points, left: Math.min(...xs), right: Math.max(...xs),
+          top: Math.min(...ys), bottom: Math.max(...ys),
+        });
+      }
       tracks = payload.geometry.map((path) => {
         const points = path.map(mercator);
         const xs = points.map((p) => p[0]),
@@ -1898,7 +1960,11 @@ function setupMap() {
       ctx.lineWidth = Math.min(2.4, Math.max(0.8, z / 700));
       c.dataset.trackCount = String(visible);
       ctx.strokeStyle = css.getPropertyValue("--track").trim();
+      ctx.globalAlpha = .35;
       ctx.stroke();
+      ctx.globalAlpha = 1;
+      const shown = new Set(ls.filter(l => !focus || l.name===focus).map(l=>l.name));
+      paintNetwork(ctx,projectPoint,w,h,Math.max(1.45,Math.min(5,Math.log2(z)-7)),n=>shown.has(n));
     }
     const detail = geo ? zoom > 3 || focus : z >= 4;
     const close = !geo && z >= 5;
@@ -1999,15 +2065,10 @@ function setupMap() {
         const key = segmentKey(a, b);
         if (geo) {
           if (!path.length) path.push(xy(a));
-          const shape = shapes?.[JSON.stringify([t.line, ...[a, b].sort()])];
-          if (shape) {
-            const [id, start, end] = shape;
-            const from = a < b ? start : end, to = a < b ? end : start;
-            for (let k = from; k !== to; k += Math.sign(to - from))
-              path.push(projectPoint(tracks[id].points[k]));
-            path.push(projectPoint(tracks[id].points[to]));
-          }
-          path.push(xy(b));
+          const trace = traces.get(key);
+          if (!trace?.names.includes(t.line)) return [];
+          const points = a===trace.a ? trace.points : [...trace.points].reverse();
+          path.push(...points.slice(1).map(projectPoint));
         } else {
           const edge = edges.get(key);
           if (!edge?.names.includes(t.line)) return [];

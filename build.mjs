@@ -1,3 +1,4 @@
+import { metroTraces } from "./metro-traces.mjs";
 import { scenery } from "./scenery.mjs";
 import { diagramRivers } from "./rivers.mjs";
 import { matchMetroStops, metroShapes } from "./source-map.mjs";
@@ -197,7 +198,9 @@ const { layout, rivers, scenery: landscape } = guideLayers(
   grid, diagramRivers(grid), scenery(grid, stations, lines),
 );
 const mapSource = latestMap.source.sha256;
-fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, shapes: metroShapes(geometry, stations, verified) }));
+const shapes = metroShapes(geometry, stations, verified);
+const traces = metroTraces(geometry, stations, lines, verified, shapes);
+fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, traces }));
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],

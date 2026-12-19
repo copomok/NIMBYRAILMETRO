@@ -868,3 +868,35 @@ test("전철 승강장에 경유 노선만 표시하고 방면 미제공과 당�
     }
   }
 });
+
+import { metroTraces } from "../metro-traces.mjs";
+test("선로 단절은 마주 보는 끝점만 곡선으로 연결하고 직교하는 선로는 제외", () => {
+  const A=[127,37], X=[127.004,37], Y=[127.005,37.00025], B=[127.009,37.00025];
+  const trace = paths => metroTraces(paths,{A:{xy:A},B:{xy:B}},
+    [{name:"L",routes:[{stations:["A","B"]}]}],new Set(),{})[0];
+  const t=trace([[A,X],[Y,B]]);
+  assert.ok(t.matched);
+  assert.equal(t.gaps.length,1);
+  const [i,j]=t.gaps[0];
+  assert.deepEqual(t.points[i],X);
+  assert.deepEqual(t.points[j],Y);
+  const [x,y]=t.points[i+2];
+  assert.ok(Math.abs((x-X[0])*(Y[1]-X[1])-(y-X[1])*(Y[0]-X[0]))>1e-10);
+  assert.equal(trace([[A,X],[Y,[Y[0],37.004],B]]).matched,false);
+});
+test("전체 노선별 역간 선형과 보완 범위 검증", () => {
+  const expected=new Set(), actual=new Set();
+  for (const l of data.lines) for (const {stations:s} of l.routes)
+    for (let i=1;i<s.length;i++) if (s[i-1]!==s[i])
+      expected.add(JSON.stringify([l.name,...[s[i-1],s[i]].sort()]));
+  const xy=n=>data.stations[n].game?.xy ?? data.stations[n].xy;
+  for (const {a,b,points,gaps,names,matched} of tracks.traces) {
+    for (const name of names) actual.add(JSON.stringify([name,a,b]));
+    assert.deepEqual(points[0],xy(a));
+    assert.deepEqual(points.at(-1),xy(b));
+    for (const [i,j] of gaps) assert.ok(i>=0 && j>i+1 && j<points.length);
+    if (!matched) assert.deepEqual(gaps,[[0,points.length-1]]);
+  }
+  assert.deepEqual(actual,expected);
+  assert.ok(tracks.traces.filter(t=>t.matched).length>tracks.traces.length*.8);
+});

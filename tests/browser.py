@@ -238,7 +238,21 @@ with sync_playwright() as p:
     snap("platform-guide")
     t.locator(".stationSheet").evaluate("s=>s.scrollTop=0")
     t.locator('.lineChoices').get_by_role('button',name='성남화성선').click()
-    assert t.locator('.stationPreview').get_attribute('data-segments')=='2'
+    preview=t.locator('.stationPreview')
+    t.wait_for_function('''() => ["경부선","장호원선","성남화성선"].every(n =>
+      document.querySelector(".stationPreview")?.dataset.lines?.split("|").includes(n))''')
+    original=preview.evaluate('p=>p.view')
+    preview.locator('[data-zoom="-1"]').click()
+    assert preview.evaluate('p=>p.view.level')==original['level']-1
+    box=preview.locator('canvas').bounding_box()
+    t.mouse.move(box['x']+50,box['y']+60)
+    t.mouse.down()
+    t.mouse.move(box['x']+90,box['y']+60)
+    t.mouse.up()
+    assert preview.evaluate('p=>p.view.center')!=original['center']
+    preview.locator('[data-zoom="0"]').click()
+    assert preview.evaluate('p=>p.view')==original
+    t.locator(".stationSheet").evaluate("s=>s.scrollTop=0")
     for side, expected in [('last','고색'),('first','수원')]:
         getattr(t.locator('.stationBand button'),side).click()
         assert t.locator('.stationBand b').inner_text()==expected
