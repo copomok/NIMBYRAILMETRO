@@ -1,5 +1,5 @@
 // 기존 앱이 Cache Storage의 다른 캐시를 지우므로 독립 DB에 원자적으로 보관.
-const version = "2026121411";
+const version = "2026121412";
 const assets = [
   "./",
   "index.html",
@@ -77,4 +77,4 @@ self.onfetch = (e) => {
     })(),
   );
 };
-// build: b9b7e58c626b176944c234bbaccc4f38fb3b6281935d55d038776cb75621234a
+// build: 05988f756e360865bc7a30d8da2402b906f6ef1898d4de14109f2bb16e315618

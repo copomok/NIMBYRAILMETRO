@@ -2393,9 +2393,6 @@ body[data-view="1"] .stationSheet.dragging { transition: none; overflow: hidden;
   background: var(--muted, #a3a9b3);
   opacity: .55;
 }
-.stationSheet.expanded .arrivals small { display: none; }
-.stationSheet.expanded .arrivals em { color: #da4b45; }
-[data-theme="다크"] .stationSheet.expanded .arrivals em { color: #ff948f; }
 .sheetTools {
   margin: 10px 16px 20px;
   display: grid;
@@ -2430,10 +2427,8 @@ body[data-view="1"] .stationSheet.dragging { transition: none; overflow: hidden;
 .sheetInfo { padding: 0 16px 24px; }
 .sheetInfo h2 { font-size: 1rem; margin: 18px 0 10px; }
 .sheetInfo p { font-size: .84rem; color: var(--muted); }
-.stationPreview { position: relative; height: 146px; overflow: hidden; border-radius: 6px; }
+.stationPreview { position: relative; height: 188px; overflow: hidden; border-radius: 6px; }
 body[data-view="1"] .stationPreview canvas { height: 100%; min-height: 0; pointer-events: none; }
-.platformNos { display: flex; flex-wrap: wrap; gap: 6px; }
-.platformNos b { background: var(--wash); color: var(--blue); border-radius: 8px; padding: 6px 10px; }
 @media (prefers-reduced-motion: reduce) {
   body[data-view="1"] .stationSheet { transition: none; }
 }
@@ -2465,4 +2460,94 @@ body[data-view="1"] .stationPreview canvas { height: 100%; min-height: 0; pointe
 }
 body[data-view="1"] .cityBar + .mapStage canvas {
   height: calc(100dvh - 291px - env(safe-area-inset-bottom));
+}
+
+.trackNote {
+  display: block;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: .76rem;
+}
+.platformGuide {
+  margin: 16px 0;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.platformGuide > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.platformGuide h2 { margin: 0; font-size: 1rem; }
+.platformGuide small { color: var(--muted); }
+.platformNos {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin: 12px 0;
+}
+.platformNos button {
+  flex: 1 0 44px;
+  padding: 0 8px;
+  min-height: 44px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.platformNos [aria-pressed=true] {
+  color: var(--paper);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.platformCard:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(38px, 16%) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 12px;
+}
+.platformCard > b {
+  display: grid;
+  place-items: center;
+  font-size: 1.45rem;
+  border-right: 1px solid var(--line);
+}
+.platformLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 10px;
+  font-size: .88rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.platformLine + .platformLine { border-top: 1px solid var(--line); }
+.platformLine strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 35%;
+  color: color-mix(in srgb, var(--rail) 54%, var(--ink));
+}
+.platformLine strong::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  background: var(--rail);
+  border-radius: 50%;
+}
+.platformLine span { flex: 1; color: var(--muted); text-align: right; line-height: 1.55; }
+.platformLine span b { color: var(--ink); }
+@media (max-width: 375px) {
+  .platformGuide { padding: 10px; }
+  .platformLine { display: grid; gap: 4px; padding: 10px; }
+  .platformLine span { text-align: left; }
 }

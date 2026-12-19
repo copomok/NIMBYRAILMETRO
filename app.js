@@ -106,6 +106,7 @@ const select = (label, list, v, f) =>
 document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.platform) return selectPlatform(b);
   if (b.dataset.tab) go(+b.dataset.tab);
   else actions[b.dataset.act]?.();
   persistRide();
@@ -890,7 +891,7 @@ function detail() {
     (s.railStop
       ? btn(icon(3) + " 레일링크 기차역 정보 ›", () => openRailLink(n), "railLink")
       : "");
-  const info = `<details id=info><summary><span>역 정보</span> <small>승강장 · 출입구 · 편의시설</small></summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}승강장 ${s.platforms?.join(", ") || "정보 미제공"}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
+  const info = `<details id=info><summary><span>역 정보</span> <small>승강장 · 출입구 · 편의시설</small></summary>${Number.isFinite(s.pax) ? `<p>역 혼잡 점수 ${s.pax}/100 · 인게임 누적 승차 통계 기준</p>` : ""}<p>출입구, 화장실, 이동 편의시설 및 빠른 환승 위치 정보 미제공</p>${btn(
     "주변 역",
     () => {
       prefs.near = n;
@@ -900,6 +901,7 @@ function detail() {
   )}<p class="addrSource">주소는 가상 역의 ${s.game ? "인게임" : "역 DB"} 좌표를 실제 행정동 경계에 대조한 결과입니다. <a href="https://sgis.kostat.go.kr" target="_blank" rel="noopener">통계청 SGIS</a> 행정동 경계(공공누리 제1유형) · <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener">vuski/admdongkor</a> 가공, 2026.10.01 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p></details>`;
   return (
     head +
+    platformGuide(n) +
     info +
     "<div class=arrivalTitle><h2>다음 열차</h2><small>시간표 기준 · 지연 및 혼잡도 미제공</small></div>" +
     (!db ? "조회 중…" : arrivals(n))
@@ -1143,6 +1145,28 @@ function clearMapStation() {
   draw();
 }
 let sheetOpen = false;
+function platformGuide(n) {
+  const entries = Object.entries(stations[n].metroGuide || {});
+  if (!entries.length) return "<h2>전철 승강장 안내</h2><p>노선별 승강장 정보 미제공</p>";
+  const tabs = entries.map(([number], i) =>
+    `<button aria-label="${number}번 승강장" aria-pressed="${!i}" data-platform="${number}">${number}</button>`).join("");
+  const cards = entries.map(([number, rows], i) =>
+    `<div class="platformCard" data-number="${number}" ${i ? "hidden" : ""}>
+      <b>${number}</b><div>${rows.map(({line, via}) =>
+        `<div class="platformLine"><strong style="--rail:${lines[line].color}">${esc(line)}</strong>
+        <span>${via === null ? "방면 미제공" : via.length ? esc(via.join(" · ")) + " <b>방면</b>" : "당역종착"}</span></div>`
+      ).join("")}</div></div>`).join("");
+  return `<section class="platformGuide"><div><h2>전철 승강장 안내</h2><small>총 ${entries.length}개 승강장</small></div>
+    <div class="platformNos" role="group" aria-label="승강장 선택">${tabs}</div>${cards}</section>`;
+}
+function selectPlatform(button) {
+  const guide = button.closest(".platformGuide");
+  guide.querySelectorAll("[data-platform]").forEach(b =>
+    b.setAttribute("aria-pressed", String(b === button)));
+  guide.querySelectorAll(".platformCard").forEach(card =>
+    card.hidden = card.dataset.number !== button.dataset.platform);
+}
+
 function sheetContent(n, name) {
   const s = stations[n];
   return `<div class="sheetTools">
@@ -1160,12 +1184,12 @@ function sheetContent(n, name) {
     ${s.railStop ? btn(icon(3) + "<strong>레일링크 기차역 정보 ›</strong>", () => openRailLink(n)) : ""}
   </div>
   <section class="sheetInfo"><h2>역 위치</h2>
-    <div class="stationPreview" data-color="${lines[name].color}">
+    <div class="stationPreview" data-line="${esc(name)}" data-color="${lines[name].color}">
       <div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · 통계청 2013</div>
     </div>
+    <small class="trackNote">점선은 역 좌표를 이은 추정 구간입니다.</small>
     ${stationLocation(n, s)}
-    <h2>승강장 정보</h2>
-    <div class="platformNos">${s.platforms?.map(k => "<b>" + esc(k) + "</b>").join("") || "정보 미제공"}</div>
+    ${platformGuide(n)}
     <p>출입구 및 빠른 하차 위치 정보 미제공</p>
     ${btn("주변 역 보기 ›", () => { prefs.near = n; save(); go("근처"); }, "chip")}
   </section>`;
@@ -1181,10 +1205,60 @@ function stationPreview() {
   canvas.width = w * devicePixelRatio;
   canvas.height = h * devicePixelRatio;
   ctx.scale(devicePixelRatio, devicePixelRatio);
-  const [x,y] = mercator(stations[selected].game?.xy ?? stations[selected].xy);
-  const z = 256 * 2 ** 13 / 360;
+  const point = n => mercator(stations[n].game?.xy ?? stations[n].xy);
+  const [x,y] = point(selected);
+  const line = lines[host.dataset.line];
+  const links = stationNeighbors(line, selected).flat().map(n => {
+    const [u,v] = point(n);
+    const shape = shapes?.[JSON.stringify([line.name, ...[n, selected].sort()])];
+    return { n, u, v, shape };
+  });
+  const z = Math.min(256 * 2 ** 15 / 360, ...links.flatMap(({u,v}) =>
+    [(w/2-31)/Math.abs(u-x), (h/2-34)/Math.abs(v-y)]));
   const project = ([u,v]) => [w/2 + (u-x)*z, h/2 + (v-y)*z];
   drawBasemap(ctx, project, z, w, h, document.documentElement.dataset.theme === "다크");
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  function stroke(points, color, width, dashed = false) {
+    ctx.beginPath();
+    for (const p of points) ctx.lineTo(...project(p));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dashed ? [5, 5] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const {n, u, v, shape} of links) {
+    if (shape) {
+      const [id, a, b] = shape;
+      const path = tracks[id].points.slice(Math.min(a,b), Math.max(a,b)+1);
+      if ((selected < n) !== (a < b)) path.reverse();
+      stroke([[x,y],path[0]], line.color, 3, true);
+      stroke(path, line.color, 4);
+      stroke([path.at(-1),[u,v]], line.color, 3, true);
+    } else stroke([[x,y],[u,v]], line.color, 3, true);
+  }
+  host.dataset.segments = links.length;
+  ctx.font = "600 12px system-ui";
+  ctx.textAlign = "center";
+  for (const {n,u,v} of links) {
+    const [a,b] = project([u,v]);
+    ctx.beginPath();
+    ctx.arc(a,b,5,0,Math.PI*2);
+    ctx.fillStyle = "white";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = line.color;
+    ctx.stroke();
+    const pad = ctx.measureText(n).width/2 + 4;
+    const left = Math.max(pad,Math.min(w-pad,a));
+    const top = b < h/2 || b > h-50 ? b-11 : b+21;
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 3;
+    ctx.strokeText(n,left,top);
+    ctx.fillStyle = "#182037";
+    ctx.fillText(n,left,top);
+  }
   ctx.translate(w/2, h/2);
   ctx.fillStyle = host.dataset.color;
   ctx.strokeStyle = "white";
@@ -1217,7 +1291,10 @@ function expandStation(open) {
   handle.setAttribute("aria-expanded", String(open));
   handle.setAttribute("aria-label", open ? "역 상세 접기" : "역 상세 펼치기");
   sheet.style.height = "";
-  if (open) stationPreview();
+  if (open) {
+    loadTracks();
+    stationPreview();
+  }
 }
 function setupSheet() {
   const sheet = $(".stationSheet");
@@ -1290,7 +1367,8 @@ function stationPanel(n) {
     return '<div class="neighbors">' + links + "</div>";
   });
   const tabs = choices.map((k) => lineSign(k, k === name)).join("");
-  return `<section class="panel stationSheet" aria-label="선택한 역">
+  // 역·노선 변경 직후의 첫 레이아웃부터 펼친 높이를 유지한다.
+  return `<section class="panel stationSheet${sheetOpen ? " expanded" : ""}" aria-label="선택한 역">
  <div class="sheetSummary">
  <button class="sheetGrip" aria-label="역 상세 펼치기" aria-expanded="false"></button>
  <div class=panelHead><div class=lineChoices role=group aria-label="노선 선택">${tabs}</div><button class="panelMode" aria-pressed="${panelPosition}" aria-label="시간표 기반 현위치 표시" data-act="${bind(togglePanelMode)}"><span class="sourceLabel">${panelPosition ? "현위치" : "시간표"}</span></button>
@@ -1528,6 +1606,7 @@ function loadTracks() {
           bottom: Math.max(...ys),
         };
       });
+      stationPreview();
       if (page === 1 && mapMode === "지리") draw();
     })
     .catch(() =>
