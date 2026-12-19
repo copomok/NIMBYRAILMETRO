@@ -431,7 +431,27 @@ export function stationApproaches(edges) {
       const groups=platforms.get(name);
       let group=groups.find(g=>Math.abs(Math.cos(g.angle-angle))>.88);
       if (!group) groups.push(group={angle,names:new Set()});
-      for (const line of edge.names) group.names.add(line);
+      // 법선 방향이 뒤집힌 구간은 노선 순서도 뒤집어 같은 쪽으로 진입시킨다.
+      const side=Math.cos(group.angle-angle)<0 ? -1 : 1;
+      const order=side*(reverse?-1:1)>0 ? edge.names : [...edge.names].reverse();
+      const spacingLimit=distance(last)*.18;
+      group.limit=Math.min(group.limit ?? Infinity,spacingLimit);
+      if (order.length>(group.priority||0)) {
+        group.names=new Set([...order,...group.names]);
+        group.priority=order.length;
+      } else for (const line of order) group.names.add(line);
+      // 분기하는 방향의 횡방향 위치를 비교해 외측 노선이 내측을 가로지르지 않게 한다.
+      group.exits ??= new Map();
+      let probe=1;
+      while (probe<last && distance(probe)<.004) probe++;
+      const [px,py]=delta(probe);
+      const lateral=(py*Math.cos(group.angle)-px*Math.sin(group.angle))/distance(probe);
+      for (const name of order) {
+        if (!group.exits.has(name)) group.exits.set(name,[]);
+        group.exits.get(name).push(lateral);
+      }
+      edge.ends ??= [];
+      edge.ends[Number(reverse)]={group,side};
       if (!aligned || !start) continue;
       const sign=Math.cos(group.angle-angle)<0 ? -1 : 1;
       const axis=[Math.cos(group.angle)*sign,Math.sin(group.angle)*sign];
@@ -446,5 +466,56 @@ export function stationApproaches(edges) {
       }
     }
   }
+  for (const groups of platforms.values()) for (const group of groups) {
+    const mean=name=>{
+      const values=group.exits.get(name);
+      return Math.round(20*values.reduce((a,b)=>a+b,0)/values.length);
+    };
+    group.names=new Set([...group.names].sort((a,b)=>mean(a)-mean(b)));
+    delete group.exits;
+  }
   return platforms;
+}
+
+// 화면 좌표로 승강장과 본선을 하나의 연속 경로로 만든다.
+export function platformLane(edge, line, path, lane, z, accepts) {
+  const lengths=[0];
+  for (let i=1;i<path.length;i++)
+    lengths.push(lengths[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]));
+  const total=lengths.at(-1);
+  const bars=edge.ends.map(({group,side},index)=>{
+    const names=[...group.names].filter(accepts);
+    const width=names.length>1 ? 9 : 12;
+    const offset=(names.indexOf(line)-(names.length-1)/2)*(width+5);
+    const u=Math.cos(group.angle),v=Math.sin(group.angle);
+    const [x,y]=path[index ? path.length-1 : 0];
+    const half=Math.min(104,z*.00064,z*group.limit);
+    return {x:x-v*offset,y:y+u*offset,u:u*side,v:v*side,half,width};
+  });
+  const points=[], indices=[];
+  function add(i,t) {
+    const d=lengths[i]+t*(lengths[i+1]-lengths[i]);
+    const end=d>total/2 ? 1 : 0;
+    const {x,y,u,v,half}=bars[end], distance=end ? total-d : d;
+    const a=Math.min(1,Math.max(0,(distance-half)/Math.max(1,Math.min(total*.48-half,half*1.7))));
+    const mix=a*a*(3-2*a);
+    points.push([x+distance*u,y+distance*v].map((p,k)=>
+      p+(lane[i][k]+t*(lane[i+1][k]-lane[i][k])-p)*mix));
+  }
+  for (let i=0;i<path.length-1;i++) {
+    indices.push(points.length);
+    add(i,0);
+    const span=lengths[i+1]-lengths[i];
+    for (let j=1;j<24;j++) {
+      const d=bars[0].half*j/8;
+      if (d<total/2 && d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
+    }
+    for (let j=23;j>0;j--) {
+      const d=total-bars[1].half*j/8;
+      if (d>=total/2 && d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
+    }
+  }
+  indices.push(points.length);
+  add(path.length-2,1);
+  return {lane:points,bars,gaps:edge.gaps.map(([a,b])=>[indices[a],indices[b]])};
 }
