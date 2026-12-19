@@ -1264,7 +1264,7 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
         stroke.bars.forEach((bar,i)=>{
           const station=i ? edge.b : edge.a;
           if (!platforms.has(station)) platforms.set(station,new Map());
-          platforms.get(station).set(edge.ends[i].group.angle+"|"+name,{...bar,color:stroke.color});
+          platforms.get(station).set(name,{...bar,color:stroke.color});
         });
       }
     }

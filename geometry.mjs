@@ -400,8 +400,66 @@ export function mappedStops(line, a, b) {
 }
 
 // 지도 표시용 역 구내 정렬. 원본 좌표와 보완 구간 인덱스는 변경하지 않는다.
+// 역 중심에서 일정 거리까지 따라가서 방향을 구한다. 매우 짧은 보완선이나
+// 멀리 떨어진 다음 꼭짓점 하나가 승강장 방향을 결정하지 않도록 한다.
+function approachDirection(points, reverse) {
+  const last=points.length-1;
+  const at=i=>points[reverse ? last-i : i];
+  let target=at(0);
+  for (let i=1;i<=last;i++) {
+    const a=at(i-1), b=at(i);
+    const radius=p=>Math.hypot(p[0]-at(0)[0],p[1]-at(0)[1]);
+    if (radius(b)>=.0035) {
+      const t=(.0035-radius(a))/(radius(b)-radius(a));
+      target=a.map((x,k)=>x+(b[k]-x)*t);
+      break;
+    }
+
+    target=b;
+  }
+  return Math.atan2(target[1]-at(0)[1],target[0]-at(0)[0]);
+}
+
+function platformGroups(edges) {
+  const stations=new Map();
+  for (const edge of edges) for (const reverse of [false,true]) {
+    const station=reverse ? edge.b : edge.a;
+    if (!stations.has(station)) stations.set(station,[]);
+    const groups=stations.get(station);
+    // 같은 노선의 두 접근로가 서로 다른 각도여도 하나의 승강장을 공유한다.
+    const shared=groups.filter(g=>edge.names.some(n=>g.lines.has(n)));
+    const group=shared.shift() ?? {lines:new Set(),angles:[]};
+    if (!groups.includes(group)) groups.push(group);
+    for (const other of shared) {
+      for (const n of other.lines) group.lines.add(n);
+      group.angles.push(...other.angles);
+      groups.splice(groups.indexOf(other),1);
+    }
+    for (const n of edge.names) group.lines.add(n);
+    group.angles.push(approachDirection(edge.points,reverse));
+  }
+  for (const [station,groups] of stations) {
+    const axes=[];
+    for (const {lines,angles} of groups) {
+      // 분기역에서는 가장 반대 방향에 가까운 두 진입로의 중간 축을 택한다.
+      let first=angles[0], second=first, best=1;
+      for (const a of angles) for (const b of angles) {
+        const dot=Math.cos(a-b);
+        if (dot<best) { first=a; second=b; best=dot; }
+      }
+      const angle=best>.99 ? first : Math.atan2(Math.sin(first)-Math.sin(second),
+        Math.cos(first)-Math.cos(second));
+      let axis=axes.find(g=>Math.abs(Math.cos(g.angle-angle))>.88);
+      if (!axis) axes.push(axis={angle,lines:new Set(),names:new Set()});
+      for (const n of lines) axis.lines.add(n);
+    }
+    stations.set(station,axes);
+  }
+  return stations;
+}
+
 export function stationApproaches(edges) {
-  const platforms = new Map();
+  const platforms = platformGroups(edges);
   for (const edge of edges) {
     const p=edge.points, last=p.length-1;
     for (const reverse of [false,true]) {
@@ -427,12 +485,10 @@ export function stationApproaches(edges) {
         const dir=Math.atan2(tangent[1],tangent[0]);
         if (Math.cos(dir-angle)>.65) angle=dir;
       }
-      if (!platforms.has(name)) platforms.set(name,[]);
-      const groups=platforms.get(name);
-      let group=groups.find(g=>Math.abs(Math.cos(g.angle-angle))>.88);
-      if (!group) groups.push(group={angle,names:new Set()});
+      const group=platforms.get(name).find(g=>g.lines.has(edge.names[0]));
+      const direction=approachDirection(p,reverse);
       // 법선 방향이 뒤집힌 구간은 노선 순서도 뒤집어 같은 쪽으로 진입시킨다.
-      const side=Math.cos(group.angle-angle)<0 ? -1 : 1;
+      const side=Math.cos(group.angle-direction)<0 ? -1 : 1;
       const order=side*(reverse?-1:1)>0 ? edge.names : [...edge.names].reverse();
       const spacingLimit=distance(last)*.18;
       group.limit=Math.min(group.limit ?? Infinity,spacingLimit);
@@ -453,7 +509,7 @@ export function stationApproaches(edges) {
       edge.ends ??= [];
       edge.ends[Number(reverse)]={group,side};
       if (!aligned || !start) continue;
-      const sign=Math.cos(group.angle-angle)<0 ? -1 : 1;
+      const sign=side;
       const axis=[Math.cos(group.angle)*sign,Math.sin(group.angle)*sign];
       const exit=[Math.cos(angle),Math.sin(angle)];
       // 3차 곡선으로 구내 축에서 본선 접선까지 연결한다.
@@ -493,25 +549,54 @@ export function platformLane(edge, line, path, lane, z, accepts) {
     return {x:x-v*offset,y:y+u*offset,u:u*side,v:v*side,half,width};
   });
   const points=[], indices=[];
+  const joins=bars.map(({x,y,u,v,half},end)=>{
+    let reach=Math.min(total*.46,Math.max(half*3,z*.0036));
+    // 역 진입부에 원본 선로의 짧은 역행 구간이 있으면 그 너머에서 합류한다.
+    const maxReach=Math.min(total*.46,z*.009);
+    for (;;) {
+      const d=end ? total-reach : reach;
+      let i=0;
+      while (i<lane.length-2 && lengths[i+1]<d) i++;
+      const f=(d-lengths[i])/(lengths[i+1]-lengths[i] || 1);
+      const target=lane[i].map((a,k)=>a+f*(lane[i+1][k]-a));
+      const tangent=lane[i].map((a,k)=>(lane[i+1][k]-a)*(end?-1:1));
+      const norm=Math.hypot(...tangent)||1;
+      const from=[x+half*u,y+half*v];
+      const dx=target[0]-from[0], dy=target[1]-from[1];
+      const span=Math.hypot(dx,dy);
+      if (reach<maxReach && (span<reach*.52 || dx*u+dy*v<span*.25 ||
+          dx*tangent[0]+dy*tangent[1]<norm*span*.25)) {
+        reach=Math.min(maxReach,reach+z*.0006);
+        continue;
+      }
+      const handle=Math.min(reach-half,span)*.37;
+      return {reach,from,target,exit:tangent.map(a=>a/norm),handle};
+    }
+  });
   function add(i,t) {
     const d=lengths[i]+t*(lengths[i+1]-lengths[i]);
     const end=d>total/2 ? 1 : 0;
     const {x,y,u,v,half}=bars[end], distance=end ? total-d : d;
-    const a=Math.min(1,Math.max(0,(distance-half)/Math.max(1,Math.min(total*.48-half,half*1.7))));
-    const mix=a*a*(3-2*a);
-    points.push([x+distance*u,y+distance*v].map((p,k)=>
-      p+(lane[i][k]+t*(lane[i+1][k]-lane[i][k])-p)*mix));
+    const {reach,from,target,exit,handle}=joins[end];
+    if (distance<=half) points.push([x+distance*u,y+distance*v]);
+    else if (distance>=reach) points.push(lane[i].map((a,k)=>a+t*(lane[i+1][k]-a)));
+    else {
+      // 승강장 끝과 원본 선로에서 각각 접선이 연속인 베지어 곡선.
+      const r=(distance-half)/(reach-half), q=1-r;
+      points.push(from.map((a,k)=>a+(target[k]-a)*r*r*(3-2*r)
+        +3*handle*r*q*(q*(k?v:u)-r*exit[k])));
+    }
   }
   for (let i=0;i<path.length-1;i++) {
     indices.push(points.length);
     add(i,0);
     const span=lengths[i+1]-lengths[i];
     for (let j=1;j<24;j++) {
-      const d=bars[0].half*j/8;
+      const d=bars[0].half+(joins[0].reach-bars[0].half)*(j-1)/22;
       if (d<total/2 && d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
     }
     for (let j=23;j>0;j--) {
-      const d=total-bars[1].half*j/8;
+      const d=total-bars[1].half-(joins[1].reach-bars[1].half)*(j-1)/22;
       if (d>=total/2 && d>lengths[i] && d<lengths[i+1]) add(i,(d-lengths[i])/span);
     }
   }
