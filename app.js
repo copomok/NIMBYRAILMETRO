@@ -1642,7 +1642,7 @@ function updateTrainPanel(t,p,stop,next,time) {
       // 새 구간의 첫 역과 이전 구간의 도착역은 같은 위치에서 출발한다.
       segment.dataset.previous=ends.firstChild.textContent;
       segment.animate([{transform:"translateX(60%)"},{transform:"translateX(0)"}],
-        {duration:560,easing:"cubic-bezier(.22,.65,.32,1)"});
+        {duration:1000,easing:"linear"});
     }
     segment.dataset.index=p.i;
     ends.firstChild.textContent=stop.n;

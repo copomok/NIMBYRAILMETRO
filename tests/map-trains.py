@@ -119,7 +119,18 @@ with sync_playwright() as p:
                 if segment.get_attribute('data-index')!=old: break
             assert segment.get_attribute('data-index')!=old
             assert card.locator('.trainEnds span').first.inner_text()==prior
-            assert segment.evaluate('el=>el.getAnimations().length')==1
+            offsets=segment.evaluate("""el=>{
+                const [slide]=el.getAnimations();
+                slide.pause();
+                const offsets=[0,250,500,750,1000].map(ms=>{
+                    slide.currentTime=ms;
+                    return (el.getBoundingClientRect().left-el.parentElement.getBoundingClientRect().left)/el.offsetWidth;
+                });
+                slide.currentTime=0;
+                slide.play();
+                return offsets;
+            }""")
+            assert all(abs(x-(4-i)*.15)<.002 for i,x in enumerate(offsets)),offsets
             snap('slide')
             for i in range(8):
                 canvas.press('+')
