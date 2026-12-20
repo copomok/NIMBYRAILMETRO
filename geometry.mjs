@@ -373,6 +373,19 @@ export function mercator([lon, lat]) {
 }
 
 // 시간표상 정차 중에는 이동하지 않고, 출발 후에는 선분 길이에 비례해 이동한다.
+// 정차역 사이에서만 가속·감속한다. 속도 곡선의 적분값을 정규화해 시각표와 일치시킨다.
+export function travelProgress(start,end,time) {
+  if (time<=start) return 0;
+  if (time>=end) return 1;
+  const duration=end-start, t=(time-start)/duration;
+  const ramp=Math.min(.22,20/(duration*60));
+  const elapsed=Math.min(t,1-t);
+  const u=elapsed/ramp;
+  const distance=elapsed<ramp ? ramp*u*u*u*(1-u/2) : elapsed-ramp/2;
+  const fraction=distance/(1-ramp);
+  return t<=.5 ? fraction : 1-fraction;
+}
+
 const pathDistances=new WeakMap();
 export function alongPath(path, start, end, time) {
   if (!path.length) return null;

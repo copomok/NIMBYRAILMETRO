@@ -74,7 +74,8 @@ with sync_playwright() as p:
         assert card.locator('.trainDetails small').inner_text() in ['(일반)','(급행)','(특급)']
         status=card.locator('.trainProgress div').inner_text()
         assert ' • ' in status and '도착' in status and '시간표상' not in status
-        assert card.locator('.trainProgress em').inner_text().endswith('분 후')
+        assert card.locator('.trainProgress strong').inner_text() == card.locator('.trainEnds span').last.inner_text()+'까지 '+card.locator('.trainProgress em').inner_text()
+        assert card.locator('.trainProgress em').inner_text().endswith('분')
         assert card.locator('.trainBody').bounding_box()['height'] < 185
         card.get_by_role('button',name='열차 위치로 이동').click()
         snap(mode+'-selected')
@@ -83,6 +84,17 @@ with sync_playwright() as p:
         assert follow.get_attribute('aria-pressed')=='true'
         t.clock.fast_forward(10000)
         assert abs(t.evaluate('icons[0][0]')-t.viewport_size['width']/2)<5
+        follow.click()
+        assert follow.get_attribute('aria-pressed')=='false'
+        rect=follow.bounding_box()
+        t.mouse.move(rect['x']+20,rect['y']+20)
+        t.mouse.down()
+        t.clock.fast_forward(650)
+        t.mouse.up()
+        assert follow.get_attribute('data-locked')=='true'
+        snap(mode+'-locked')
+        t.locator('canvas').tap(position={'x':30,'y':50})
+        assert follow.get_attribute('data-locked')=='true'
         follow.click()
         assert follow.get_attribute('aria-pressed')=='false'
         if mode == 'geo':

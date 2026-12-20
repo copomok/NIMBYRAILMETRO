@@ -1039,3 +1039,17 @@ test("수직으로 교차하는 두 노선의 위치는 서로 다른 선로의 
   assert.deepEqual(bars.map(b=>[Math.round(Math.abs(b.x)),Math.round(Math.abs(b.y))]),
     [[0,40],[0,40],[70,0],[70,0]]);
 });
+
+import {travelProgress} from "../geometry.mjs";
+test("출발 가속과 도착 감속은 정차 시간을 침범하지 않고 구간 중간과 끝 시각을 지킨다",()=>{
+  for (const duration of [.25,1,5,20]) {
+    const at=f=>travelProgress(1439,1439+duration,1439+duration*f);
+    assert.equal(at(-1),0);
+    assert.equal(at(0),0);
+    assert.equal(at(.5),.5);
+    assert.equal(at(1),1);
+    assert.equal(at(2),1);
+    assert.ok(at(.01)<.01 && at(.99)>.99);
+    for(let i=1;i<=100;i++) assert.ok(at(i/100)>at((i-1)/100));
+  }
+});
