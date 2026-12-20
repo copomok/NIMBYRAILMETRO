@@ -2612,3 +2612,31 @@ body[data-view="1"] .cityBar + .mapStage canvas {
 main:has(.trainCard) .mapStage > .mapCredit { top: 4px; bottom: auto; }
 body[data-view="1"] main:has(.trainCard) > .row,
 body[data-view="1"] main:has(.trainCard) > small { visibility:hidden; }
+
+/* 구간이 왼쪽으로 이동할 때 지나온 역과 회색 선로도 함께 움직인다. */
+.trainWindow { overflow:hidden; }
+.trainEnds::after { content:""; position:absolute; right:100%; width:100%; height:6px; top:0; background:#adb5c2; z-index:-1; }
+.trainSegment[data-previous]::after {
+  content:attr(data-previous);
+  position:absolute;
+  top:13px;
+  left:-60%;
+  width:40%;
+  text-align:center;
+  font-size:.93rem;
+  font-weight:550;
+}
+.trainSegment[data-previous] .trainEnds::before {
+  content:"";
+  position:absolute;
+  top:3px;
+  left:-40%;
+  transform:translate(-50%,-50%);
+  width:10px;
+  height:10px;
+  border:4px solid #adb5c2;
+  border-radius:50%;
+  background:var(--paper);
+}
+.trainClose:disabled { visibility:hidden; }
+.mapTools :disabled,.cityBar :disabled,.mapTop :disabled { opacity:.55; }

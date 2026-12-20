@@ -1222,6 +1222,17 @@ function sheetContent(n, name) {
   </section>`;
 }
 // 노선도와 역 상세는 동일한 전철 구간을 사용하고, 화면과 겹치는 경로만 그린다.
+function drawPlatforms(ctx,platforms) {
+  ctx.lineCap="butt";
+  for (const group of platforms.values()) for (const {x,y,u,v,half,width,color,bx,by} of group.values()) {
+    ctx.beginPath();
+    ctx.moveTo(x-u*half+bx,y-v*half+by);
+    ctx.quadraticCurveTo(x-bx,y-by,x+u*half+bx,y+v*half+by);
+    ctx.strokeStyle=color;
+    ctx.lineWidth=width;
+    ctx.stroke();
+  }
+}
 function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
   const platforms=new Map(), lanes=new Map();
   const margin=z>=22000 ? 200+z*.0018 : 10;
@@ -1296,15 +1307,7 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
       }
     }
   }
-  ctx.lineCap="butt";
-  for (const group of platforms.values()) for (const {x,y,u,v,half,width,color,bx,by} of group.values()) {
-    ctx.beginPath();
-    ctx.moveTo(x-u*half+bx,y-v*half+by);
-    ctx.quadraticCurveTo(x-bx,y-by,x+u*half+bx,y+v*half+by);
-    ctx.strokeStyle=color;
-    ctx.lineWidth=width;
-    ctx.stroke();
-  }
+  drawPlatforms(ctx,platforms);
   ctx.restore();
   return {visible,stops,platforms,lanes};
 }
@@ -1542,9 +1545,17 @@ let pickedTrip = "", followTrip = "", lockedTrip = "";
 function followText() {
   return lockedTrip ? "고정 해제" : followTrip ? "따라가기 해제" : "열차 따라가기";
 }
+let lockedView;
+function syncLockControls() {
+  for (const control of document.querySelectorAll(
+    ".trainClose,.mapTools select,.mapTools button:last-child,.cityBar button,.stopTracking,.mapTop .search,.mapStage + .row button:last-child"
+  )) control.disabled=Boolean(lockedTrip);
+}
 function followSelected(on,lock=false) {
+  lockedView=lock ? {region,focus,mapMode,initialHub,zoom} : null;
   lockedTrip=lock ? pickedTrip : "";
   followTrip=on ? pickedTrip : "";
+  syncLockControls();
   const button=$(".trainFollow");
   if (button) {
     button.textContent=followText();
@@ -1601,7 +1612,7 @@ function mapTrainPanel(t) {
         </button>
       </div>
       <div class="trainProgress" aria-live="polite"></div>
-      <div class="trainSegment">
+      <div class="trainWindow"><div class="trainSegment">
         <div class="trainPin"><small>${t.svc+1}편성</small>
           <svg viewBox="0 0 54 24" width="49" height="22" aria-hidden="true">
             <path fill="var(--rail)" d="M8 2h25q6 0 10 5l9 10q2 5-5 5H7q-4 0-4-4V7q0-5 5-5Z"/>
@@ -1610,7 +1621,7 @@ function mapTrainPanel(t) {
           </svg>
         </div>
         <div class="trainEnds"><span></span><span></span></div>
-      </div>
+      </div></div>
     </section>
   </div>`;
 }
@@ -1625,6 +1636,15 @@ function updateTrainPanel(t,p,stop,next,time) {
     card.querySelector(".trainProgress").innerHTML=`<strong>${esc(next.n)}까지 <em>${eta}분</em></strong>
       <div><b>${state}</b> • ${clock(next.a)} 도착${t.delay ? " · "+t.delay+"분 지연" : ""}</div>`;
     const ends=card.querySelector(".trainEnds");
+    const segment=card.querySelector(".trainSegment");
+    if (Number(segment.dataset.index)+1===p.i &&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // 새 구간의 첫 역과 이전 구간의 도착역은 같은 위치에서 출발한다.
+      segment.dataset.previous=ends.firstChild.textContent;
+      segment.animate([{transform:"translateX(60%)"},{transform:"translateX(0)"}],
+        {duration:560,easing:"cubic-bezier(.22,.65,.32,1)"});
+    }
+    segment.dataset.index=p.i;
     ends.firstChild.textContent=stop.n;
     ends.lastChild.textContent=next.n;
     ends.setAttribute("aria-label",stop.n+" → "+next.n);
@@ -1665,9 +1685,15 @@ function cityBar() {
       }, !selected && initialHub === n && !dx && !dy ? "cityActive" : "")).join("") + "</div>";
 }
 function mapPage() {
+  if (lockedTrip && lockedView && (pickedTrip!==lockedTrip || !showLive)) {
+    ({region,focus,mapMode,initialHub,zoom}=lockedView);
+    selected=bandLine="";
+    pickedTrip=followTrip=lockedTrip;
+    showLive=true;
+  }
   const trip = pickedTrip && db?.trips.find(t => t.id === pickedTrip);
   if (!trip || !showLive || !position(trip, now())) pickedTrip = "";
-  if (!pickedTrip) followTrip=lockedTrip="";
+  if (!pickedTrip) { followTrip=lockedTrip=""; lockedView=null; }
   const hint = pending ? "경로 검색 중…" :
     from && !to ? esc(from) + " 출발 · 도착역 선택" :
     to && !from ? esc(to) + " 도착 · 출발역 선택" :
@@ -2000,6 +2026,7 @@ function placeAreaNames(ctx, project, css, z, w, h, free) {
 }
 function setupMap() {
   bindFollowButton($(".trainFollow"));
+  if (pickedTrip) syncLockControls();
   for (const brand of ["KTX", "SRT"]) {
     if (railLogos.has(brand)) continue;
     const img = new Image();
@@ -2829,6 +2856,7 @@ function setupMap() {
     labels.push(...badges.filter((badge) => badge[3]));
     if (!showLive) { screenCtx.drawImage(background,0,0,w,h); return; }
     // 지도와 역 라벨 위에 선택한 방향의 운행만 다시 그린다.
+    const showNeighbors = picked && (geo ? z>=4000 : z>=3);
     if (picked) {
       const color = lines[picked.line].color;
       ctx.save();
@@ -2854,6 +2882,7 @@ function setupMap() {
       for (const [i, stop] of picked.s.entries()) {
         const path = i ? runPath(picked, i - 1) : runPath(picked, 0);
         const [x,y] = path.at(i ? -1 : 0) || xy(stop.n);
+        if (network?.platforms.get(stop.n)?.has(picked.line)) continue;
         const terminal = !i || i === picked.s.length - 1;
         if (!terminal && last && Math.hypot(last[0]-x,last[1]-y) < 15) continue;
         last = [x,y];
@@ -2878,6 +2907,11 @@ function setupMap() {
           ctx.fillText(label,cx,cy);
         }
       }
+      if (network?.platforms.size) {
+        drawPlatforms(ctx,network.platforms);
+        for (const [n,bars] of network.platforms)
+          if (bars.has(picked.line)) platformLabel(ctx,n,bars,picked.line);
+      }
       ctx.restore();
     }
     const paintBackground=()=> {
@@ -2886,6 +2920,8 @@ function setupMap() {
     };
 
     let activeUntil = 0, activeTrips = [];
+    // 확대 중 화면 밖의 열차는 다음 정차 구간에 들어설 때까지 좌표 계산을 건너뛴다.
+    const outside=new WeakSet(), checked=new WeakSet();
     paintLive = () => {
       if (!showLive || !c.isConnected) return;
       const time = service(minutes(true));
@@ -2895,10 +2931,11 @@ function setupMap() {
         for (const l of ls) {
           if (focus && l.name !== focus) continue;
           for (const t of db?.byLine.get(l.name) || []) {
-            if ((picked && picked.id !== t.id) || (tracking && tracking !== t.id)) continue;
+            if (!showNeighbors && (picked ? picked.id !== t.id : tracking && tracking !== t.id)) continue;
             if (time >= t.s.at(-1).a || activeUntil < t.s[0].a) continue;
             if (windows.length && blockedDuring(l, t, windows)) continue;
-            activeTrips.push(t);
+            if (picked===t) activeTrips.unshift(t);
+            else activeTrips.push(t);
           }
         }
 
@@ -2911,6 +2948,17 @@ function setupMap() {
         if (!p || !pts[p.n]) continue;
         const stop = t.s[p.i], next = t.s[p.i + 1];
         const path = runPath(t, p.i);
+        if (showNeighbors && t!==picked && path.length) {
+          if (outside.has(path)) continue;
+          if (!checked.has(path)) {
+            checked.add(path);
+            if (path.every(([x])=>x < -20) || path.every(([x])=>x > w+20) ||
+                path.every(([,y])=>y < -20) || path.every(([,y])=>y > h+20)) {
+              outside.add(path);
+              continue;
+            }
+          }
+        }
         const point = alongPath(path,0,1,travelProgress(stop.d,next.a,time)) ??
           (time <= stop.d ? path[0] ?? xy(p.n) : null);
         if (pickedTrip === t.id) {
@@ -2932,16 +2980,19 @@ function setupMap() {
             if (followTrip===t.id && centerTrain()) return;
           } else c.centerTrain=null;
         }
-        if (picked) paintBackground();
+        if (picked===t) paintBackground();
         if (!point) continue;
         const x=point[0]+dx-baseX-pad, y=point[1]+dy-baseY-pad;
         if (x < -16 || y < -16 || x > viewW+16 || y > viewH+16) continue;
+        if (showNeighbors && picked!==t && trainHits.some(([other,a,b]) =>
+          Math.hypot(x-a,y-b)<(other===picked ? 29 : 23))) continue;
         trainHits.push([t, x, y]);
         const color = lines[t.line].color;
         ctx.save();
         ctx.translate(x, y);
 
         if (pickedTrip === t.id) ctx.scale(1.45, 1.45);
+        else if (picked) ctx.globalAlpha=.78;
         ctx.fillStyle = color;
         ctx.strokeStyle = "white";
         ctx.lineWidth = 1.5;
@@ -2995,7 +3046,7 @@ function setupMap() {
   c.onpointermove = (e) => {
     if (!contacts.has(e.pointerId)) return;
     if (lockedTrip && contacts.size===1) return;
-    if (followTrip && drag && Math.hypot(e.offsetX-drag[0],e.offsetY-drag[1])>5) followSelected(false);
+    if (!lockedTrip && followTrip && drag && Math.hypot(e.offsetX-drag[0],e.offsetY-drag[1])>5) followSelected(false);
     contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (contacts.size === 2) {
       const next = fingers();
