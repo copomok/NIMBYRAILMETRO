@@ -1001,3 +1001,41 @@ test("곡선 승강장의 양쪽 선로가 동일한 중심과 휘어진 승강�
   for (const {lane,bars:[{x,y,u,v,half,bx,by}]} of lanes)
     assert.ok(lane.some(([a,b])=>Math.hypot(a-x-u*half-bx,b-y-v*half-by)<1e-6));
 });
+
+test("환승역의 노선별 원본 진입점과 화면 승강장 중심 일치 및 양방향 연결",()=>{
+  const edges=tracks.traces.map(e=>({...e,points:e.points.map(mercator)}));
+  const groups=stationApproaches(edges);
+  const centers=new Map();
+  const z=93000;
+  for (const edge of edges) {
+    const path=edge.points.map(p=>p.map(x=>x*z));
+    for (const line of edge.names) {
+      const {bars}=platformLane(edge,line,path,path,z,()=>true);
+      bars.forEach(({x,y},i)=>{
+        const key=JSON.stringify([i?edge.b:edge.a,line]);
+        assert.ok(Number.isFinite(x+y));
+        if (centers.has(key)) assert.deepEqual([x,y],centers.get(key),key);
+        centers.set(key,[x,y]);
+      });
+    }
+  }
+  for (const station of ["수영","수원","구로"]) {
+    const positions=groups.get(station).map(g=>centers.get(JSON.stringify([station,[...g.names][0]])));
+    assert.ok(Math.hypot(...positions[0].map((v,i)=>v-positions[1][i]))>15);
+  }
+});
+
+test("수직으로 교차하는 두 노선의 위치는 서로 다른 선로의 원본 좌표로 결정",()=>{
+  const edges=[
+    [[-.005,.0004],[-.001,.0004]],[[.005,.0004],[.001,.0004]],
+    [[.0007,-.005],[.0007,-.001]],[[.0007,.005],[.0007,.001]]
+  ].map(([other,entry],i)=>({a:"환승",b:String(i),names:[i<2?"A":"B"],
+    matched:true,points:[[0,0],entry,other],gaps:[[0,1]]}));
+  stationApproaches(edges);
+  const bars=edges.map(e=>{
+    const path=e.points.map(p=>p.map(v=>v*100000));
+    return platformLane(e,e.names[0],path,path,100000,()=>true).bars[0];
+  });
+  assert.deepEqual(bars.map(b=>[Math.round(Math.abs(b.x)),Math.round(Math.abs(b.y))]),
+    [[0,40],[0,40],[70,0],[70,0]]);
+});

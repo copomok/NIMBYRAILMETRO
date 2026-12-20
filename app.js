@@ -30,7 +30,7 @@ function fitPanel() {
 fitPanel();
 new ResizeObserver(fitPanel).observe(navBar);
 import {
-  stationApproaches, platformLane, boardColumns,
+  stationApproaches, platformLane, platformOffset, boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -1212,7 +1212,7 @@ function sheetContent(n, name) {
       </div>
       <div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · 통계청 2013</div>
     </div>
-    <small class="trackNote">흰 점선은 보완 구간 · 긴 막대는 승강장 방향 표시</small>
+    <small class="trackNote">흰 점선은 보완 구간 · 승강장 위치는 선로 기준 추정</small>
     ${stationLocation(n, s)}
     ${platformGuide(n)}
     <p>출입구 및 빠른 하차 위치 정보 미제공</p>
@@ -1222,7 +1222,7 @@ function sheetContent(n, name) {
 // 노선도와 역 상세는 동일한 전철 구간을 사용하고, 화면과 겹치는 경로만 그린다.
 function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
   const platforms=new Map(), lanes=new Map();
-  const margin=z>=45000 ? 180 : 10;
+  const margin=z>=22000 ? 200+z*.0018 : 10;
   const visible = new Set(), stops = new Set();
   const strokes = [];
   for (const edge of traces.values()) {
@@ -1231,7 +1231,7 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
     if (right < -margin || left > w+margin || bottom < -margin || top > h+margin) continue;
     const names = edge.names.filter(accepts);
     if (!names.length) continue;
-    if (z>=45000 && names.length>1 && edge.ends?.[1]) {
+    if (z>=22000 && names.length>1 && edge.ends?.[1]) {
       const end=edge.ends[0].group.names.size >= edge.ends[1].group.names.size ? 0 : 1;
       const {group,side}=edge.ends[end];
       const order=[...group.names];
@@ -1255,7 +1255,7 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
         const k = offset*taper/(Math.hypot(dx,dy)||1);
         return [x-dy*k,y+dx*k];
       }) : path;
-      const stroke=z>=45000 && edge.ends?.[0] && edge.ends[1]
+      const stroke=z>=22000 && edge.ends?.[0] && edge.ends[1]
         ? platformLane(edge,name,path,lane,z,accepts) : {lane,gaps:edge.gaps};
       stroke.color=lines[name].color;
       strokes.push(stroke);
@@ -1377,13 +1377,15 @@ function stationPreview() {
   ctx.scale(devicePixelRatio,devicePixelRatio);
   const {center:[x,y],level} = host.view;
   const z = 256*2**level/360;
-  const project = ([u,v]) => [w/2+(u-x)*z,h/2+(v-y)*z];
+  const shift=stationShift(selected,host.dataset.line,z);
+  const project = ([u,v]) => [w/2+(u-x)*z-shift.dx,h/2+(v-y)*z-shift.dy];
   drawBasemap(ctx,project,z,w,h,document.documentElement.dataset.theme==="다크");
   const {visible,stops,platforms} = paintNetwork(ctx,project,w,h,Math.max(1.4,Math.min(5,level-9)),z);
   host.dataset.lines = [...visible].join("|");
   const labels = [];
   for (const n of new Set([selected,...stops])) {
-    const [a,b] = project(point(n));
+    const bar=platforms.get(n)?.get(host.dataset.line);
+    const [a,b] = bar ? [bar.x,bar.y] : project(point(n));
     if (a<0 || a>w || b<0 || b>h || (level<10 && n!==selected)) continue;
     const active = n===selected;
     const colors = stations[n].lines.filter(l=>visible.has(l)).map(l=>lines[l].color);
@@ -1643,7 +1645,7 @@ function mapPage() {
     ) +
     "<small>" +
     (mapMode === "지리"
-      ? "긴 막대는 승강장 방향 · 회색은 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
+      ? "승강장 위치는 선로 기준 추정 · 회색은 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
       : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
     " · 노선 선택 시 사각형은 급행 정차 · 열차를 눌러 시간표 기반 운행 구간 확인</small>" +
     (pickedTrip ? mapTrainPanel(trip) : selected ? stationPanel(selected) : "")
@@ -1734,7 +1736,11 @@ window.addEventListener("online", () => {
   for (const [key, img] of tiles) if (img.failed) tiles.delete(key);
   refreshTiles();
 });
-let tracks, loadingTracks;
+let tracks, loadingTracks, platformGroups=new Map();
+function stationShift(station,line,z,accepts=()=>true) {
+  const group=platformGroups.get(station)?.find(g=>g.names.has(line));
+  return z>=22000 && group && accepts(line) ? platformOffset(group,line,z,accepts) : {dx:0,dy:0};
+}
 const traces = new Map();
 
 function loadTracks() {
@@ -1743,7 +1749,7 @@ function loadTracks() {
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
       for (const edge of payload.traces) edge.points=edge.points.map(mercator);
-      stationApproaches(payload.traces);
+      platformGroups=stationApproaches(payload.traces);
       for (const edge of payload.traces) {
         const points = edge.points;
         const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -2011,13 +2017,16 @@ function setupMap() {
     const menu = $(".panelActions");
     let menuBounds;
     if (menu && pts[selected]) {
-      const [x, y] = xy(selected);
+      const [sx,sy]=xy(selected);
+      const shift=stationShift(selected,bandLine || focus || stations[selected].lines[0],geo ? z : 0,
+        line=>(!focus || focus===line) && (region==="전체" || lines[line].region===region));
+      const x=sx+shift.dx,y=sy+shift.dy;
       const left = Math.max(
         4,
         Math.min(w - menu.offsetWidth - 4, x - menu.offsetWidth / 2),
       );
       menu.style.left = left + "px";
-      const clearance=geo && z>=45000 ? 14+7*(stations[selected].lines.length-1) : 0;
+      const clearance=geo && z>=22000 ? 14+7*(stations[selected].lines.length-1) : 0;
       const below=y<menu.offsetHeight+20+clearance;
       menu.style.top = (y+(below && clearance ? clearance+18 : -clearance)) + "px";
       menu.style.setProperty("--tip", x - left + "px");
@@ -2309,7 +2318,8 @@ function setupMap() {
     ]) {
       if (!pts[n]) continue;
       const [x, y] = xy(n);
-      if (x < 0 || x > w || y < 0 || y > h) continue;
+      const bars=network?.platforms.get(n);
+      if ((x < 0 || x > w || y < 0 || y > h) && !bars) continue;
       const cell = Math.floor(x / 11) + "," + Math.floor(y / 11);
       if (occupied.has(cell)) continue;
       occupied.add(cell);
@@ -2334,7 +2344,11 @@ function setupMap() {
       hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half,bar]);
       if (bar) {
         const preferred=[n===selected && bandLine,focus,...stations[n].lines].find(k=>bar.has(k));
-        labels.push(platformLabel(ctx,n,bar,preferred));
+        const visible=[...bar.keys()].filter(line=>{
+          const {x,y}=bar.get(line);
+          return x>=0 && y>=0 && x<=w && y<=h;
+        });
+        if (visible.length) labels.push(platformLabel(ctx,n,bar,visible.includes(preferred)?preferred:visible[0]));
         continue;
       }
       if (!geo && transfer && detail) {
@@ -2909,14 +2923,13 @@ function setupMap() {
       pickedTrip = "";
       return render();
     }
+    const barDistance=({x,y,u,v,half,width,bx,by})=>{
+      const dx=e.offsetX-x,dy=e.offsetY-y;
+      const t=Math.max(-half,Math.min(half,dx*u+dy*v));
+      return Math.max(0,Math.hypot(dx-t*u-bx*(t/half)**2,dy-t*v-by*(t/half)**2)-width/2);
+    };
     const near = ([name, x, y, rx, ry,bar]) => {
-        if (bar) {
-          return Math.min(...Array.from(bar.values(),({x,y,u,v,half,width,bx,by})=>{
-            const dx=e.offsetX-x,dy=e.offsetY-y;
-            const t=Math.max(-half,Math.min(half,dx*u+dy*v));
-            return Math.max(0,Math.hypot(dx-t*u-bx*(t/half)**2,dy-t*v-by*(t/half)**2)-width/2);
-          }));
-        }
+        if (bar) return Math.min(...Array.from(bar.values(),barDistance));
         return Math.hypot(
           Math.max(0, Math.abs(x - e.offsetX) - rx),
           Math.max(0, Math.abs(y - e.offsetY) - ry),
@@ -2933,11 +2946,14 @@ function setupMap() {
     const station =
       n && near(n) < 8 ? n[0] : (label?.[3] ?? (n && near(n) < 18 ? n[0] : ""));
     if (!station) return clearMapStation();
-    if (station !== selected) {
-      bandLine = "";
+    const picked=n?.[0]===station && n[5] && near(n)<8
+      ? [...n[5]].sort((a,b)=>barDistance(a[1])-barDistance(b[1]))[0] : null;
+    if (station !== selected || (picked && bandLine!==picked[0])) {
+      bandLine = picked?.[0] || "";
       sheetOpen = false;
       selected = station;
-      dx = dy = 0;
+      dx = picked ? n[1]-picked[1].x : 0;
+      dy = picked ? n[2]-picked[1].y : 0;
       render();
     }
   };

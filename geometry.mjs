@@ -463,8 +463,62 @@ function platformGroups(edges) {
   return stations;
 }
 
+// 공통 역 좌표로 연결한 보완선을 제외하고 각 노선의 원본 진입점만 사용한다.
+// 양방향은 같은 비중으로 반영해 지선 수가 많은 쪽으로 중심이 쏠리지 않게 한다.
+function transferAnchors(edges, platforms) {
+  for (const edge of edges) {
+    if (!edge.matched) continue;
+    for (const end of [0,1]) {
+      const groups=platforms.get(end ? edge.b : edge.a);
+      if (groups.length===1 && groups[0].lines.size===1) continue;
+      const {points,gaps}=edge, last=points.length-1;
+      const at=end ? last : 0;
+      const gap=gaps.find(([a,b])=>end ? b===last : a===0);
+      const i=gap ? gap[end ? 0 : 1] : at;
+      const [x,y]=points[i].map((v,k)=>v-points[at][k]);
+      const group=groups.find(g=>g.lines.has(edge.names[0]));
+      const side=Math.cos(approachDirection(points,!!end)-group.angle)<0 ? 0 : 1;
+      group.samples ??= new Map();
+      for (const name of edge.names) {
+        if (!group.samples.has(name)) group.samples.set(name,[[],[]]);
+        group.samples.get(name)[side].push([x,y]);
+      }
+    }
+  }
+}
+
+function resolveAnchors(group) {
+  const u=Math.cos(group.angle),v=Math.sin(group.angle);
+  const mean=values=>values.reduce((a,b)=>a+b,0)/values.length;
+  group.centers=new Map();
+  for (const [name,sides] of group.samples || []) {
+    const paired=sides.every(s=>s.length);
+    const [x,y]=[0,1].map(k=>mean(sides.filter(s=>s.length).map(s=>mean(s.map(p=>p[k])))));
+    // 한쪽 선로만 있는 경우 역에서 선로까지의 수직 편차만 사용한다.
+    const along=paired ? x*u+y*v : 0, across=y*u-x*v;
+    const scale=Math.min(1,Math.min(.0018,group.limit*.9)/(Math.hypot(along,across)||1));
+    group.centers.set(name,{along:along*scale,across:across*scale});
+  }
+  delete group.samples;
+}
+
+export function platformOffset(group,line,z,accepts) {
+  const names=[...group.names].filter(accepts);
+  const width=names.length>1 ? (z<45000 ? 7 : 9) : (z<45000 ? 9 : 12);
+  const u=Math.cos(group.angle),v=Math.sin(group.angle);
+  const along=(group.centers.get(line)?.along || 0)*z;
+  // 같은 축에서도 실제 선로 사이 간격이 충분하면 그대로 유지한다.
+  const positions=names.map(n=>(group.centers.get(n)?.across || 0)*z);
+  const middle=positions.reduce((a,b)=>a+b,0)/positions.length;
+  for (let i=1;i<positions.length;i++)
+    positions[i]=Math.max(positions[i],positions[i-1]+width+5);
+  const across=positions[names.indexOf(line)]+middle-positions.reduce((a,b)=>a+b,0)/positions.length;
+  return {dx:along*u-across*v,dy:along*v+across*u,width};
+}
+
 export function stationApproaches(edges) {
   const platforms = platformGroups(edges);
+  transferAnchors(edges,platforms);
   for (const edge of edges) {
     const p=edge.points, last=p.length-1;
     for (const reverse of [false,true]) {
@@ -532,7 +586,11 @@ export function stationApproaches(edges) {
       const values=group.exits.get(name);
       return Math.round(20*values.reduce((a,b)=>a+b,0)/values.length);
     };
-    group.names=new Set([...group.names].sort((a,b)=>mean(a)-mean(b)));
+    resolveAnchors(group);
+    group.names=new Set([...group.names].sort((a,b)=>{
+      return Math.round((group.centers.get(a)?.across||0)*10000)-
+        Math.round((group.centers.get(b)?.across||0)*10000) || mean(a)-mean(b);
+    }));
     delete group.exits;
   }
   return platforms;
@@ -545,14 +603,12 @@ export function platformLane(edge, line, path, lane, z, accepts) {
     lengths.push(lengths[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]));
   const total=lengths.at(-1);
   const bars=edge.ends.map(({group,side},index)=>{
-    const names=[...group.names].filter(accepts);
-    const width=names.length>1 ? 9 : 12;
-    const offset=(names.indexOf(line)-(names.length-1)/2)*(width+5);
+    const {dx,dy,width}=platformOffset(group,line,z,accepts);
     const u=Math.cos(group.angle),v=Math.sin(group.angle);
     const [x,y]=path[index ? path.length-1 : 0];
     const half=Math.min(104,z*.00064,z*group.limit);
     const bend=(group.bend || 0)*half;
-    return {x:x-v*offset,y:y+u*offset,u:u*side,v:v*side,half,width,bx:-v*bend,by:u*bend};
+    return {x:x+dx,y:y+dy,u:u*side,v:v*side,half,width,bx:-v*bend,by:u*bend};
   });
   const points=[], indices=[];
   const joins=bars.map(({x,y,u,v,half,bx,by},end)=>{
