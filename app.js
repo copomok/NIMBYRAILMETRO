@@ -1536,15 +1536,66 @@ function stationMenu(n) {
     );
   return `<div class="panelActions" role="group" aria-label="${esc(n)} 역 메뉴">${item("출발", "M5 19 19 5M7 5h12v12", () => setStop("출발", n))}${item("경유", "M3 12h18M12 3v18", () => setStop("경유", n))}${item("도착", "M19 5 5 19M17 19H5V7", () => setStop("도착", n))}${item("상세", "M4 12h.5M12 12h.5M20 12h.5", () => expandStation(true))}</div>`;
 }
-let pickedTrip = "";
+let pickedTrip = "", followTrip = "";
+function followSelected(on) {
+  followTrip=on ? pickedTrip : "";
+  const button=$(".trainFollow");
+  if (button) {
+    button.textContent=on ? "따라가기 해제" : "열차 따라가기";
+    button.setAttribute("aria-pressed",String(on));
+  }
+  if (on) $(".mapStage canvas")?.centerTrain?.();
+}
 function mapTrainPanel(t) {
-  return `<section class="panel trainCard" aria-label="선택한 열차">
-    <div>${tag(t.line)} <b>${esc(t.dest)}행</b> ${grade(t)}
-    ${btn("닫기", () => { pickedTrip = ""; render(); })}</div>
-    <strong>${esc(t.s[0].n)} ${clock(t.s[0].d)} → ${esc(t.dest)} ${clock(t.s.at(-1).a)}</strong>
-    <p class="trainProgress" aria-live="polite"></p>
-    <small>${mapMode === "지리" ? "시간표·역 좌표 기반 추정" : "시간표 기반 추정"} · 편성 ${t.svc + 1} · ${t.s.length}개 역 ${t.delay ? "· " + t.delay + "분 지연" : ""}</small>
-    ${btn("전체 정차역과 시간표 ›", () => openTrain(t, position(t, now())?.i ?? 0), "chip")}</section>`;
+  const color=lines[t.line].color;
+  return `<div role="region" class="trainCard" aria-label="선택한 열차" style="--rail:${color};--railInk:${contrast(color)}">
+    <div class="trainControls">
+      <button class="trainFollow" aria-pressed="${followTrip===t.id}" data-act="${bind(()=>followSelected(followTrip!==t.id))}">${followTrip===t.id?"따라가기 해제":"열차 따라가기"}</button>
+      <button aria-label="열차 위치로 이동" data-act="${bind(()=>$(".mapStage canvas")?.centerTrain?.())}">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>
+      </button>
+    </div>
+    <section class="trainBody">
+      <div class="trainHeading">
+        <button class="trainDetails" aria-label="전체 정차역과 시간표" data-act="${bind(()=>openTrain(t,position(t,now())?.i??0))}">
+          <span>${esc(t.line)}</span><b>${esc(t.dest)} 방면</b>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m5 2 6 6-6 6"/></svg>
+        </button>
+        <button class="trainClose" aria-label="닫기" data-act="${bind(()=>{pickedTrip="";render()})}">
+          <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg>
+        </button>
+      </div>
+      <div class="trainProgress" aria-live="polite"></div>
+      <div class="trainSegment">
+        <div class="trainPin"><small>${t.svc+1}편성</small>
+          <svg viewBox="0 0 54 24" width="49" height="22" aria-hidden="true">
+            <path fill="var(--rail)" d="M8 2h25q6 0 10 5l9 10q2 5-5 5H7q-4 0-4-4V7q0-5 5-5Z"/>
+            <path fill="#f5f8ff" d="M7 4h26q5 0 8 4l7 8H5V7q0-3 2-3Z"/>
+            <path fill="#1c2b43" d="M31 6h4q3 0 6 4l3 4H31zM8 7h8v6H8zm11 0h8v6h-8z"/>
+          </svg>
+        </div>
+        <div class="trainEnds"><span></span><span></span></div>
+      </div>
+    </section>
+  </div>`;
+}
+function updateTrainPanel(t,p,stop,next,time) {
+  const card=$(".trainCard");
+  if (!card) return;
+  const eta=Math.ceil(next.a-time);
+  const state=p.state==="정차" ? "정차 중" : p.state==="접근" ? "접근 중" : "운행 중";
+  const key=[p.i,state,eta,t.delay].join("/");
+  if (card.dataset.status!==key) {
+    card.dataset.status=key;
+    card.querySelector(".trainProgress").innerHTML=`<strong>${esc(next.n)}까지 <em>${eta}분</em></strong>
+      <div><b>${state}</b> · ${grade(t)} · 시간표상 ${clock(next.a)} 도착${t.delay ? " · "+t.delay+"분 지연" : ""}</div>`;
+    const ends=card.querySelector(".trainEnds");
+    ends.firstChild.textContent=stop.n;
+    ends.lastChild.textContent=next.n;
+    ends.setAttribute("aria-label",stop.n+" → "+next.n);
+  }
+  const progress=Math.max(0,Math.min(1,(time-stop.d)/(next.a-stop.d||1)));
+  card.style.setProperty("--progress",(20+60*progress)+"%");
 }
 const stopPaths = new WeakMap();
 function stopPath(t, i) {
@@ -1579,6 +1630,7 @@ function cityBar() {
 function mapPage() {
   const trip = pickedTrip && db?.trips.find(t => t.id === pickedTrip);
   if (!trip || !showLive || !position(trip, now())) pickedTrip = "";
+  if (!pickedTrip) followTrip="";
   const hint = pending ? "경로 검색 중…" :
     from && !to ? esc(from) + " 출발 · 도착역 선택" :
     to && !from ? esc(to) + " 도착 · 출발역 선택" :
@@ -2815,10 +2867,25 @@ function setupMap() {
         const point = alongPath(path, stop.d, next.a, time) ??
           (time <= stop.d ? path[0] ?? xy(p.n) : null);
         if (pickedTrip === t.id) {
-          const status = $(".trainProgress");
-          const text = p.state === "정차" ? p.n + " 정차 중" :
-            p.n + " → " + p.next + " · " + clock(next.a) + " 도착 예정";
-          if (status && status.textContent !== text) status.textContent = text;
+          updateTrainPanel(t,p,stop,next,time);
+          if (point) {
+            const centerTrain=()=>{
+              const panel=$(".trainCard");
+              if (!panel || !c.isConnected) return;
+              const room=panel.getBoundingClientRect().top-c.getBoundingClientRect().top;
+              const shiftX=w/2-point[0],shiftY=Math.max(28,Math.min(room,h)/2)-point[1];
+              if (Math.hypot(shiftX,shiftY)<3) return;
+              dx+=shiftX;
+              dy+=shiftY;
+              draw();
+              return true;
+            };
+            c.centerTrain=centerTrain;
+            if (followTrip===t.id && c.isConnected && !c.centering) {
+              c.centering=true;
+              try { if (centerTrain()) return; } finally { c.centering=false; }
+            }
+          } else c.centerTrain=null;
         }
         if (!point) continue;
         const [x, y] = point;
@@ -2849,8 +2916,8 @@ function setupMap() {
         ctx.restore();
       }
     };
-    paintLive();
     c.refresh = paintLive;
+    paintLive();
   };
   let drag, pinch;
   const contacts = new Map();
@@ -2881,6 +2948,7 @@ function setupMap() {
   };
   c.onpointermove = (e) => {
     if (!contacts.has(e.pointerId)) return;
+    if (followTrip && drag && Math.hypot(e.offsetX-drag[0],e.offsetY-drag[1])>5) followSelected(false);
     contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (contacts.size === 2) {
       const next = fingers();
@@ -2907,6 +2975,7 @@ function setupMap() {
       sheetOpen = false;
       if (selected) initialHub = selected;
       selected = bandLine = "";
+      followTrip = "";
       pickedTrip = marker[0].id;
       render();
       const panel = $(".trainCard");

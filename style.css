@@ -2353,12 +2353,57 @@ dialog.railDetail {
   padding: 3px 6px;
 }
 .mapCredit a { color: var(--blue); }
-.trainCard { padding: 8px 16px 14px; }
-.trainCard > div { display: flex; align-items: center; gap: 8px; }
-.trainCard > div button { margin-left: auto; }
-.trainCard p { color: var(--blue); margin: 6px 0; }
-.trainCard small { display: block; margin-bottom: 8px; }
-
+.trainCard {
+  position: fixed;
+  z-index: 3;
+  bottom: calc(var(--navHeight) + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(620px, calc(100% - 16px));
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.trainControls {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 0 8px 12px;
+}
+.trainControls button,.trainBody {
+  pointer-events: auto;
+  background: var(--paper);
+  box-shadow: 0 3px 14px #07152429, 0 0 0 1px #8290ab20;
+}
+.trainControls button { border-radius: 28px; min-height: 44px; padding: 0 18px; font-weight: 550; }
+.trainControls button:last-child { position: absolute; right: 0; width: 44px; padding: 0; }
+.trainFollow[aria-pressed=true] { background: var(--blue); color: var(--paper); }
+.trainBody { border-radius: 30px; overflow: auto; max-height: calc(75dvh - var(--navHeight) - 64px); padding-top: 12px; }
+.trainHeading,.trainDetails { display:flex; align-items:center; gap:6px; }
+.trainHeading { padding: 0 12px 0 18px; justify-content:space-between; }
+.trainDetails { min-width:0; padding:0; font-size:.94rem; color:var(--muted); }
+.trainDetails span { background:var(--rail); color:var(--railInk); padding:3px 6px; border-radius:5px; font-size:.8rem; flex:none; }
+.trainDetails b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; }
+.trainDetails svg { flex:none; }
+.trainClose { border-radius:50%; min-height:44px; width:44px; background:var(--bg); flex:none; }
+.trainProgress { padding: 0 18px; }
+.trainProgress strong { color:var(--ink); display:block; font-size:1.29rem; letter-spacing:-.03em; overflow-wrap:anywhere; }
+.trainProgress em { color:#e33442; font-style:normal; white-space:nowrap; }
+:root[data-theme="다크"] .trainProgress em { color:#ff8590; }
+.trainProgress div { margin:6px 0; font-size:.88rem; color:var(--muted); }
+.trainProgress b { color:var(--blue); font-weight:600; }
+.trainSegment { margin-top:64px; position:relative; padding:17px 0 18px; }
+.trainSegment::before { content:""; position:absolute; inset:0 0 auto; height:6px; background:linear-gradient(to right,#adb5c2 var(--progress),var(--rail) var(--progress)); }
+.trainPin { position:absolute; left:var(--progress); bottom:calc(100% - 4px); transform:translateX(-50%); z-index:1; }
+.trainPin small { display:block; padding:1px 7px; font-size:.74rem; border-radius:20px; background:var(--paper); border:1px solid var(--line); white-space:nowrap; color:var(--ink); }
+.trainPin svg { stroke:none; filter:drop-shadow(0 1px 1px #07152440); }
+.trainEnds { display:flex; justify-content:space-between; }
+.trainEnds span { position:relative; width:40%; padding:0 4px; text-align:center; font-size:.93rem; font-weight:550; overflow-wrap:anywhere; }
+.trainEnds span::before { content:""; position:absolute; top:-14px; left:50%; transform:translate(-50%,-50%); width:10px; height:10px; border-radius:50%; background:var(--paper); border:4px solid #adb5c2; }
+.trainEnds span:last-child::before { border-color:var(--rail); }
+@media (max-height: 650px) {
+  .trainSegment { margin-top:52px; padding-bottom:10px; }
+  .trainBody { padding-top:4px; }
+}
 body[data-view="1"] .stationSheet {
   height: var(--summary);
   max-height: calc(100dvh - var(--navHeight) - env(safe-area-inset-top) - 10px);
@@ -2547,3 +2592,6 @@ body[data-view="1"] .cityBar + .mapStage canvas {
 }
 .previewControls button + button { border-top: 1px solid var(--line); }
 .previewControls svg { width: 20px; height: 20px; margin: 0; }
+main:has(.trainCard) .mapStage > .mapCredit { top: 4px; bottom: auto; }
+body[data-view="1"] main:has(.trainCard) > .row,
+body[data-view="1"] main:has(.trainCard) > small { visibility:hidden; }

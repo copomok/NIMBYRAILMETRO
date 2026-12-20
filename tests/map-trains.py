@@ -9,7 +9,7 @@ out.mkdir(exist_ok=True)
 errors=[]
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox'])
-    t=b.new_page(has_touch=True,is_mobile=True,viewport={'width':412,'height':880},timezone_id='Asia/Seoul',locale='ko-KR')
+    t=b.new_page(has_touch=True,is_mobile=True,viewport={'width':int(os.getenv('WIDTH','412')),'height':880},timezone_id='Asia/Seoul',locale='ko-KR')
     t.set_default_timeout(6000)
     t.on('pageerror',lambda e:errors.append(str(e)))
     t.clock.install(time=datetime.datetime.fromisoformat('2026-12-12T08:00:00+09:00'))
@@ -54,20 +54,28 @@ with sync_playwright() as p:
         after = t.evaluate("icons")
         assert before != after and all(i[2] == '#6ccc6c' for i in after)
         snap(mode)
-        x,y,_ = next(i for i in after if 25<i[0]<380 and 10<i[1]<430)
+        x,y,_ = next(i for i in after if 25<i[0]<t.viewport_size["width"]-25 and 10<i[1]<430)
         t.locator('canvas').tap(position={'x':x,'y':y})
         card = t.locator('.trainCard')
         card.wait_for()
         t.evaluate("icons = []")
         t.wait_for_function("icons.length === 1")
-        assert '강서선' in card.inner_text() and '→' in card.inner_text()
+        assert '강서선' in card.inner_text() and '까지' in card.inner_text()
+        card.get_by_role('button',name='열차 위치로 이동').click()
         snap(mode+'-selected')
+        follow=card.locator('.trainFollow')
+        follow.click()
+        assert follow.get_attribute('aria-pressed')=='true'
+        t.clock.fast_forward(10000)
+        assert abs(t.evaluate('icons[0][0]')-t.viewport_size['width']/2)<5
+        follow.click()
+        assert follow.get_attribute('aria-pressed')=='false'
         if mode == 'geo':
             print(t.locator('.mapCredit').inner_text())
-            card.get_by_text('전체 정차역과 시간표 ›').click()
+            card.get_by_role('button',name='전체 정차역과 시간표').click()
             t.get_by_text('역별 출발 시간표',exact=True).wait_for()
         else:
-            card.get_by_text('닫기').click()
+            card.get_by_role('button',name='닫기').click()
             assert not card.count()
     assert not errors, errors
     print("열차 이동 및 열차 선택 확인")
