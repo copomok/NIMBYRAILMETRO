@@ -93,6 +93,38 @@ with sync_playwright() as p:
         t.mouse.up()
         assert follow.get_attribute('data-locked')=='true'
         snap(mode+'-locked')
+        canvas=t.locator('canvas')
+        assert card.locator('.trainClose').is_disabled()
+        assert t.get_by_text('열차 숨김',exact=True).is_disabled()
+        t.mouse.move(110,240)
+        t.mouse.down()
+        t.mouse.move(210,310,steps=4)
+        t.mouse.up()
+        session=t.context.new_cdp_session(t)
+        for action,xs in [('touchStart',[120,180]),('touchMove',[60,240]),('touchEnd',[])]:
+            session.send('Input.dispatchTouchEvent',dict(type=action,touchPoints=[dict(x=x,y=300) for x in xs]))
+        session.detach()
+        snap(mode+'-zoom')
+        assert follow.get_attribute('data-locked')=='true'
+        assert abs(t.evaluate('icons[0][0]')-t.viewport_size['width']/2)<1
+        if mode=='diagram' and t.viewport_size['width']==412:
+            assert t.evaluate('icons.length>1')
+        assert t.evaluate('icons.every(([x,y],i)=>icons.slice(0,i).every(([a,b])=>Math.hypot(x-a,y-b)>=22))')
+        if mode=='geo':
+            segment=card.locator('.trainSegment')
+            old=segment.get_attribute('data-index')
+            prior=card.locator('.trainEnds span').last.inner_text()
+            for i in range(20):
+                t.clock.fast_forward(15000)
+                if segment.get_attribute('data-index')!=old: break
+            assert segment.get_attribute('data-index')!=old
+            assert card.locator('.trainEnds span').first.inner_text()==prior
+            assert segment.evaluate('el=>el.getAnimations().length')==1
+            snap('slide')
+            for i in range(8):
+                canvas.press('+')
+            snap('platform')
+            assert follow.get_attribute('data-locked')=='true'
         t.locator('canvas').tap(position={'x':30,'y':50})
         assert follow.get_attribute('data-locked')=='true'
         follow.click()
