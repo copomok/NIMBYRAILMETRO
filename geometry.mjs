@@ -373,24 +373,30 @@ export function mercator([lon, lat]) {
 }
 
 // 시간표상 정차 중에는 이동하지 않고, 출발 후에는 선분 길이에 비례해 이동한다.
+const pathDistances=new WeakMap();
 export function alongPath(path, start, end, time) {
   if (!path.length) return null;
   if (time <= start) return path[0];
-  if (time >= end) return path.at(-1);
-  const lengths = [];
-  let total = 0;
-  for (let i = 1; i < path.length; i++) {
-    const [x, y] = path[i - 1];
-    lengths.push(Math.hypot(path[i][0] - x, path[i][1] - y));
-    total += lengths.at(-1);
+  if (time >= end || path.length===1) return path.at(-1);
+  // 확대·이동으로 투영이 바뀌면 새 경로가 생성된다. 같은 경로는 누적 거리를 재사용한다.
+  let cumulative=pathDistances.get(path);
+  if (!cumulative) {
+    cumulative=new Float64Array(path.length);
+    for (let i=1;i<path.length;i++) {
+      const [x,y]=path[i-1];
+      cumulative[i]=cumulative[i-1]+Math.hypot(path[i][0]-x,path[i][1]-y);
+    }
+    pathDistances.set(path,cumulative);
   }
-  let distance = total * (time - start) / (end - start);
-  for (const [i, length] of lengths.entries()) {
-    if (length && distance <= length)
-      return path[i].map((v, j) => v + (path[i + 1][j] - v) * distance / length);
-    distance -= length;
+  const distance=cumulative.at(-1)*(time-start)/(end-start);
+  let lo=0, hi=path.length-1;
+  while (hi-lo>1) {
+    const mid=(hi+lo)>>1;
+    if (cumulative[mid]<=distance) lo=mid;
+    else hi=mid;
   }
-  return path.at(-1);
+  const fraction=(distance-cumulative[lo])/(cumulative[hi]-cumulative[lo] || 1);
+  return path[lo].map((v,j)=>v+(path[hi][j]-v)*fraction);
 }
 
 // 순환선은 역 쌍만으로 양방향의 우회 경로가 모두 성립하므로 인접 정차를 먼저 확인한다.

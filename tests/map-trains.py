@@ -49,6 +49,15 @@ with sync_playwright() as p:
             t.locator('.mapCredit').wait_for()
         t.wait_for_function("icons.length>2")
         t.wait_for_timeout(900)
+        frames=t.evaluate("""async () => {
+          const positions=new Set();
+          for(let i=0;i<8;i++) {
+            await new Promise(requestAnimationFrame);
+            positions.add(JSON.stringify(icons));
+          }
+          return positions.size;
+        }""")
+        assert frames>=4, frames
         before = t.evaluate("icons")
         t.clock.fast_forward(12000)
         after = t.evaluate("icons")
@@ -60,7 +69,13 @@ with sync_playwright() as p:
         card.wait_for()
         t.evaluate("icons = []")
         t.wait_for_function("icons.length === 1")
-        assert '강서선' in card.inner_text() and '까지' in card.inner_text()
+        assert '강서선' in card.inner_text()
+        assert '방면' in card.locator('.trainDetails b').inner_text()
+        assert card.locator('.trainDetails small').inner_text() in ['(일반)','(급행)','(특급)']
+        status=card.locator('.trainProgress div').inner_text()
+        assert ' • ' in status and '도착' in status and '시간표상' not in status
+        assert card.locator('.trainProgress em').inner_text().endswith('분 후')
+        assert card.locator('.trainBody').bounding_box()['height'] < 185
         card.get_by_role('button',name='열차 위치로 이동').click()
         snap(mode+'-selected')
         follow=card.locator('.trainFollow')

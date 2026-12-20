@@ -609,8 +609,10 @@ function home() {
   );
 }
 let regions;
+let trainFrame;
 function render() {
   if (!data) return;
+  cancelAnimationFrame(trainFrame);
   actions = [];
   nav(tab);
   $("#installSlot").innerHTML =
@@ -1558,7 +1560,7 @@ function mapTrainPanel(t) {
     <section class="trainBody">
       <div class="trainHeading">
         <button class="trainDetails" aria-label="전체 정차역과 시간표" data-act="${bind(()=>openTrain(t,position(t,now())?.i??0))}">
-          <span>${esc(t.line)}</span><b>${esc(t.dest)} 방면</b>
+          <span>${esc(t.line)}</span><b>${esc(t.dest)} 방면</b> <small>(${grade(t)})</small>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m5 2 6 6-6 6"/></svg>
         </button>
         <button class="trainClose" aria-label="닫기" data-act="${bind(()=>{pickedTrip="";render()})}">
@@ -1587,15 +1589,17 @@ function updateTrainPanel(t,p,stop,next,time) {
   const key=[p.i,state,eta,t.delay].join("/");
   if (card.dataset.status!==key) {
     card.dataset.status=key;
-    card.querySelector(".trainProgress").innerHTML=`<strong>${esc(next.n)}까지 <em>${eta}분</em></strong>
-      <div><b>${state}</b> · ${grade(t)} · 시간표상 ${clock(next.a)} 도착${t.delay ? " · "+t.delay+"분 지연" : ""}</div>`;
+    card.querySelector(".trainProgress").innerHTML=`<div><b>${state}</b> • ${clock(next.a)} 도착${t.delay ? " · "+t.delay+"분 지연" : ""}</div>
+      <em aria-label="${esc(next.n)}까지 ${eta}분">${eta}분 후</em>`;
     const ends=card.querySelector(".trainEnds");
     ends.firstChild.textContent=stop.n;
     ends.lastChild.textContent=next.n;
     ends.setAttribute("aria-label",stop.n+" → "+next.n);
   }
   const progress=Math.max(0,Math.min(1,(time-stop.d)/(next.a-stop.d||1)));
-  card.style.setProperty("--progress",(20+60*progress)+"%");
+  const percent=(20+60*progress).toFixed(2)+"%";
+  if (card.style.getPropertyValue("--progress")!==percent)
+    card.style.setProperty("--progress",percent);
 }
 const stopPaths = new WeakMap();
 function stopPath(t, i) {
@@ -2916,7 +2920,6 @@ function setupMap() {
         ctx.restore();
       }
     };
-    c.refresh = paintLive;
     paintLive();
   };
   let drag, pinch;
@@ -3044,6 +3047,13 @@ function setupMap() {
     }
   };
   draw();
+  // 화면을 벗어나면 render에서 취소하고, 복귀 시 현재 영업일 시각부터 다시 그린다.
+  function animateTrains() {
+    if (!showLive || page!==1 || !c.isConnected) return;
+    trainFrame=requestAnimationFrame(animateTrains);
+    if (!document.hidden) paintLive();
+  }
+  if (showLive && page===1) trainFrame=requestAnimationFrame(animateTrains);
 }
 const modes = ["최소시간", "최소환승", "최소도보", "급행 우선", "첫차", "막차"];
 let requestId = 0,
@@ -3969,7 +3979,6 @@ setInterval(() => {
       return;
     }
   }
-  $("canvas")?.refresh?.();
 }, 500);
 if ("serviceWorker" in navigator)
   navigator.serviceWorker
