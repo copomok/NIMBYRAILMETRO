@@ -2376,8 +2376,19 @@ dialog.railDetail {
 }
 .trainControls button { border-radius: 28px; min-height: 44px; padding: 0 18px; font-weight: 550; }
 .trainControls button:last-child { position: absolute; right: 0; width: 44px; padding: 0; }
+.trainFollow { touch-action:none; user-select:none; -webkit-touch-callout:none; }
+.trainFollow[data-locked=true]::before {
+  content:"";
+  display:inline-block;
+  width:16px;
+  height:16px;
+  vertical-align:-2px;
+  margin-right:6px;
+  background:currentColor;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M5 8V6a5 5 0 0 1 10 0v2h1a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zm2 0h6V6a3 3 0 0 0-6 0zm2 4v4h2v-4z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
 .trainFollow[aria-pressed=true] { background: var(--blue); color: var(--paper); }
-.trainBody { border-radius: 24px; overflow: auto; max-height: calc(75dvh - var(--navHeight) - 64px); padding-top: 5px; }
+.trainBody { border-radius: 24px; overflow: auto; max-height: calc(75dvh - var(--navHeight) - 64px); padding-top: 0; }
 .trainHeading,.trainDetails { display:flex; align-items:center; gap:6px; }
 .trainHeading { padding: 0 8px 0 16px; justify-content:space-between; }
 .trainDetails { min-width:0; padding:0; font-size:.94rem; color:var(--muted); }
@@ -2387,30 +2398,28 @@ dialog.railDetail {
 .trainDetails small { font-size:.86rem; font-weight:500; }
 .trainClose { border-radius:50%; min-height:44px; width:44px; background:var(--bg); flex:none; }
 .trainProgress {
-  display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  justify-content:space-between;
-  gap:2px 8px;
+  margin-top:-2px;
+  line-height:1.32;
   padding:0 16px;
   color:var(--muted);
   font-size:.9rem;
 }
-.trainProgress em { color:#d92e3c; font-size:1rem; font-weight:650; white-space:nowrap; }
+.trainProgress strong { display:block; color:var(--ink); font-size:1.16rem; margin-bottom:4px; }
+.trainProgress em { color:#d92e3c; font-style:normal; font-weight:700; white-space:nowrap; }
 :root[data-theme="다크"] .trainProgress em { color:#ff8590; }
 .trainProgress b { color:var(--blue); font-weight:600; }
-.trainSegment { margin-top:52px; position:relative; padding:15px 0 12px; }
+.trainSegment { margin-top:46px; position:relative; padding:13px 0 8px; }
 .trainSegment::before { content:""; position:absolute; inset:0 0 auto; height:6px; background:linear-gradient(to right,#adb5c2 var(--progress),var(--rail) var(--progress)); }
 .trainPin { position:absolute; left:var(--progress); bottom:calc(100% - 4px); transform:translateX(-50%); z-index:1; }
 .trainPin small { display:block; padding:1px 7px; font-size:.74rem; border-radius:20px; background:var(--paper); border:1px solid var(--line); white-space:nowrap; color:var(--ink); }
 .trainPin svg { stroke:none; filter:drop-shadow(0 1px 1px #07152440); }
 .trainEnds { display:flex; justify-content:space-between; }
 .trainEnds span { position:relative; width:40%; padding:0 4px; text-align:center; font-size:.93rem; font-weight:550; overflow-wrap:anywhere; }
-.trainEnds span::before { content:""; position:absolute; top:-12px; left:50%; transform:translate(-50%,-50%); width:10px; height:10px; border-radius:50%; background:var(--paper); border:4px solid #adb5c2; }
+.trainEnds span::before { content:""; position:absolute; top:-10px; left:50%; transform:translate(-50%,-50%); width:10px; height:10px; border-radius:50%; background:var(--paper); border:4px solid #adb5c2; }
 .trainEnds span:last-child::before { border-color:var(--rail); }
 @media (max-height: 650px) {
-  .trainSegment { margin-top:48px; padding-bottom:9px; }
-  .trainBody { padding-top:4px; }
+  .trainSegment { margin-top:46px; padding-bottom:8px; }
+  .trainBody { padding-top:1px; }
 }
 body[data-view="1"] .stationSheet {
   height: var(--summary);
