@@ -30,7 +30,7 @@ function fitPanel() {
 fitPanel();
 new ResizeObserver(fitPanel).observe(navBar);
 import {
-  travelProgress, stationApproaches, platformLane, platformOffset, boardColumns,
+  indexSharedRails, railOffsets, travelProgress, stationApproaches, platformLane, platformOffset, boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -1086,7 +1086,7 @@ function trainStatus(t, time) {
     ? esc(pos.state === "접근" ? pos.next : pos.n) + " " + pos.state
     : "운행 전";
 }
-let bandLine = "";
+let bandLine = "", selectedPlatform="";
 let panelPosition = false;
 function togglePanelMode() {
   panelPosition = !panelPosition;
@@ -1251,13 +1251,17 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
       const sign=end ? -side : side;
       names.sort((a,b)=>sign*(order.indexOf(a)-order.indexOf(b)));
     }
-    const path = (z>=22000 ? edge.rawPoints : edge.points).map(project);
+    const useRails=z>=4000 && edge.ends?.[0] && edge.ends[1];
+    const path = (useRails ? edge.rawPoints : edge.points).map(project);
     stops.add(edge.a);
     stops.add(edge.b);
+    const offsetAt=railOffsets(edge,names,width,accepts);
     for (const [i,name] of names.entries()) {
       visible.add(name);
       const offset = (i-(names.length-1)/2)*(width+1);
-      const lane = offset ? path.map(([x,y],j) => {
+      const lane = path.map(([x,y],j) => {
+        const shift=offsetAt(j,name,offset);
+        if (!shift) return [x,y];
         // 짧은 승강장 진입 곡선에서 법선이 급변하지 않도록 화면 거리로 접선을 구한다.
         const distance = i => Math.hypot(path[i][0]-x,path[i][1]-y);
         let left=j, right=j;
@@ -1265,20 +1269,21 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
         while (right<path.length-1 && distance(right)<width*2) right++;
         const dx=path[right][0]-path[left][0], dy=path[right][1]-path[left][1];
         const taper=path.length===2 ? 1 : Math.min(1,distance(0)/width,distance(path.length-1)/width);
-        const k = offset*taper/(Math.hypot(dx,dy)||1);
+        const k = shift*taper/(Math.hypot(dx,dy)||1);
         return [x-dy*k,y+dx*k];
-      }) : path;
-      const stroke=z>=22000 && edge.ends?.[0] && edge.ends[1]
+      });
+      const stroke=useRails
         ? platformLane(edge,name,path,lane,z,accepts) : {lane,gaps:edge.gaps};
       stroke.color=lines[name].color;
       strokes.push(stroke);
-      if (stroke.bars) {
-        if (!lanes.has(edge)) lanes.set(edge,new Map());
-        lanes.get(edge).set(name,stroke.lane);
+      if (!lanes.has(edge)) lanes.set(edge,new Map());
+      lanes.get(edge).set(name,stroke.lane);
+      if (z>=22000 && stroke.bars) {
         stroke.bars.forEach((bar,i)=>{
           const station=i ? edge.b : edge.a;
           if (!platforms.has(station)) platforms.set(station,new Map());
-          platforms.get(station).set(name,{...bar,color:stroke.color});
+          const via=i && edge.via;
+          platforms.get(station).set(via ? name+"|"+via : name,{...bar,line:name,color:stroke.color});
         });
       }
     }
@@ -1315,8 +1320,22 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
 // 확대 지도는 선택한 노선의 승강장 중심에 안내 표지를 둔다.
 function platformLabel(ctx,station,bars,preferred) {
   const line=bars.has(preferred) ? preferred : bars.keys().next().value;
+  if (station==="회덕") {
+    ctx.save();
+    ctx.font="bold 12px system-ui";
+    ctx.textAlign="center";
+    ctx.lineWidth=4;
+    ctx.strokeStyle="white";
+    ctx.fillStyle="#17283a";
+    for (const [key,bar] of bars) if (bar.line==="충청선") {
+      const text=key.includes("|") ? "계룡 방면" : "옥천 방면";
+      ctx.strokeText(text,bar.x,bar.y-23);
+      ctx.fillText(text,bar.x,bar.y-23);
+    }
+    ctx.restore();
+  }
   const {x,y,color}=bars.get(line);
-  const sign=lineAbbreviation(line);
+  const sign=lineAbbreviation(bars.get(line).line);
   const title=station.endsWith("역") ? station : station+"역";
   ctx.save();
   ctx.translate(x,y);
@@ -1853,7 +1872,8 @@ window.addEventListener("online", () => {
 });
 let tracks, loadingTracks, platformGroups=new Map();
 function stationShift(station,line,z,accepts=()=>true) {
-  const group=platformGroups.get(station)?.find(g=>g.names.has(line));
+  const key=station==="회덕" && line==="충청선" && selectedPlatform==="충청선|서대전" ? "회덕|서대전" : station;
+  const group=platformGroups.get(key)?.find(g=>g.names.has(line));
   return z>=22000 && group && accepts(line) ? platformOffset(group,line,z,accepts) : {dx:0,dy:0};
 }
 const traces = [], lineTraces = new Map();
@@ -1865,6 +1885,7 @@ function loadTracks() {
       if (payload.mapSource !== data.mapSource) throw Error();
       for (const edge of payload.traces) edge.points=edge.points.map(mercator);
       platformGroups=stationApproaches(payload.traces);
+      indexSharedRails(payload.traces);
       for (const edge of payload.traces) {
         const points = edge.points;
         const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -1875,7 +1896,10 @@ function loadTracks() {
         traces.push(trace);
         for (const line of edge.names) {
           if (!lineTraces.has(line)) lineTraces.set(line,new Map());
-          lineTraces.get(line).set(segmentKey(edge.a,edge.b),trace);
+          const key=segmentKey(edge.a,edge.b);
+          const table=lineTraces.get(line);
+          if (!edge.via || !table.has(key)) table.set(key,trace);
+          if (edge.via) table.set(key+"|"+edge.via,trace);
         }
       }
       tracks = payload.geometry.map((path) => {
@@ -2302,7 +2326,10 @@ function setupMap() {
         if (!pts[a] || !pts[b]) return [];
         const key = segmentKey(a, b);
         if (geo) {
-          const trace = lineTraces.get(t.line)?.get(key);
+          const table=lineTraces.get(t.line);
+          const via=t.line==="충청선" && (a==="회덕" || b==="회덕") &&
+            t.s.some(s=>s.n==="서대전" || s.n==="계룡" || s.n==="남대전");
+          const trace = (via && table?.get(key+"|서대전")) || table?.get(key);
           if (!trace?.names.includes(t.line)) return [];
           const lane=network?.lanes.get(trace)?.get(t.line) ?? trace.points.map(projectPoint);
           path.push(...(a===trace.a ? lane : [...lane].reverse()));
@@ -2472,7 +2499,7 @@ function setupMap() {
       const bar=network?.platforms.get(n);
       hit.push([n, x, y, horizontal ? half : 0, horizontal ? 0 : half,bar]);
       if (bar) {
-        const preferred=[n===selected && bandLine,focus,...stations[n].lines].find(k=>bar.has(k));
+        const preferred=[n===selected && selectedPlatform,n===selected && bandLine,focus,...stations[n].lines].find(k=>bar.has(k));
         const visible=[...bar.keys()].filter(line=>{
           const {x,y}=bar.get(line);
           return x>=0 && y>=0 && x<=w && y<=h;
@@ -3120,8 +3147,9 @@ function setupMap() {
     if (!station) return clearMapStation();
     const picked=n?.[0]===station && n[5] && near(n)<8
       ? [...n[5]].sort((a,b)=>barDistance(a[1])-barDistance(b[1]))[0] : null;
-    if (station !== selected || (picked && bandLine!==picked[0])) {
-      bandLine = picked?.[0] || "";
+    if (station !== selected || (picked && selectedPlatform!==picked[0])) {
+      selectedPlatform=picked?.[0] || "";
+      bandLine = picked?.[1].line || "";
       sheetOpen = false;
       selected = station;
       dx = picked ? n[1]-picked[1].x : 0;

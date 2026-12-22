@@ -27,7 +27,7 @@ export function bridge(a,b,prev,next) {
   });
 }
 
-function trackGraph(geometry, stations) {
+function trackGraph(geometry, stations, junctions=false) {
   const nodes = new Map(), grid = new Map();
   const cell = ([x,y]) => [Math.floor(x*220),Math.floor(y*280)];
   function node(p) {
@@ -58,6 +58,14 @@ function trackGraph(geometry, stations) {
     a.edges.add(b);
     b.edges.add(a);
   }
+  // 분기선 끝이 본선의 긴 선분 중간에 정확히 닿는 경우만 원본 접속으로 처리한다.
+  const ends=new Map();
+  if (junctions) for (const path of geometry) for (const p of [path[0],path.at(-1)]) {
+    if (!p) continue;
+    const id=String(cell(p));
+    if (!ends.has(id)) ends.set(id,new Set());
+    ends.get(id).add(node(p));
+  }
   const seen = new Set();
   for (const path of geometry) {
     for (let i=1;i<path.length;i++) {
@@ -67,19 +75,31 @@ function trackGraph(geometry, stations) {
       if (seen.has(key)) continue;
       seen.add(key);
       const v=vector(a.p,b.p), size=length(v), splits=[];
-      if (size>90) {
+      if (size>90 || (junctions && size>2)) {
         const [x,y]=cell(a.p), [u,w]=cell(b.p);
         for (let j=Math.min(x,u)-1;j<=Math.max(x,u)+1;j++)
-          for (let k=Math.min(y,w)-1;k<=Math.max(y,w)+1;k++)
+          for (let k=Math.min(y,w)-1;k<=Math.max(y,w)+1;k++) {
+            for (const n of ends.get(j+","+k) || []) {
+              const t=dot(vector(a.p,n.p),v)/(size*size);
+              if (t>0 && t<1 && dist(n.p,blend(a.p,b.p,t))<.09)
+                splits.push({t,source:n,p:n.p});
+            }
+            if (size<=90) continue;
             for (const p of stationCells.get(j+","+k) || []) {
               const t=dot(vector(a.p,p),v)/(size*size);
               if (Math.min(t,1-t)*size<10) continue;
               const q=blend(a.p,b.p,t);
               if (dist(p,q)<100) splits.push({t,p:q,edges:new Set(),repairs:[]});
             }
+        }
       }
       let last=a;
       for (const split of splits.sort((a,b)=>a.t-b.t)) {
+        if (split.source) {
+          if (last!==split.source) join(last,split.source);
+          last=split.source;
+          continue;
+        }
         if (dist(split.p,last.p)<1) continue;
         const id=String(cell(split.p));
         if (!grid.has(id)) grid.set(id,[]);
@@ -175,9 +195,52 @@ function search(a,b,nearby,excluded,retry=false,anchor=null) {
   return chain.reverse();
 }
 
+function partialConnection(start,end,nearby,excluded) {
+  const span=dist(start,end);
+  if (span<150) return;
+  function fronts(a,b) {
+    const axis=unit(a,b), best=new Map(), queue=[];
+    for (const n of nearby(a)) {
+      const d=dist(a,n.p);
+      if (d<Math.min(230,span*.18) && !excluded.has(n))
+        queue.push({node:n,cost:d*2,length:0});
+    }
+    for (let i=0;i<queue.length && i<3000;i++) {
+      const item=queue[i], n=item.node;
+      if (best.get(n)?.cost<=item.cost) continue;
+      best.set(n,item);
+      for (const next of n.edges) {
+        if (excluded.has(next) || next===item.prev?.node) continue;
+        const dir=unit(n.p,next.p), d=dist(n.p,next.p);
+        const turn=dot(dir,item.prev ? unit(item.prev.node.p,n.p) : axis);
+        if (turn<.5 || dot(dir,axis)<.1 || item.length+d+dist(next.p,b)>span*1.32) continue;
+        queue.push({node:next,prev:item,cost:item.cost+d+80*(1-turn),length:item.length+d});
+      }
+    }
+    return [...best.values()].filter(p=>p.prev && p.length>span*.04)
+      .sort((x,y)=>x.cost+dist(x.node.p,b)-y.cost-dist(y.node.p,b)).slice(0,220);
+  }
+  const left=fronts(start,end),right=fronts(end,start);
+  let result,limit=span*1.65;
+  for (const l of left) for (const r of right) {
+    const a=l.node.p,b=r.node.p,d=dist(a,b);
+    if (d<1 || d>Math.min(1300,span*.42) || l.length+r.length<span*.5) continue;
+    const dir=unit(a,b), enter=dot(unit(l.prev.node.p,a),dir), exit=dot(dir,unit(b,r.prev.node.p));
+    if (Math.min(enter,exit)<.78 || dot(dir,unit(start,end))<.45) continue;
+    const cost=l.cost+r.cost+d*(2.1-enter*.25-exit*.25);
+    if (cost>=limit) continue;
+    limit=cost;
+    result=[];
+    for (let p=l;p;p=p.prev) result.unshift({node:p.node});
+    for (let p=r;p;p=p.prev) result.push({node:p.node,gap:p===r});
+  }
+  return result;
+}
+
 export function metroTraces(geometry, stations, lines, verified, shapes) {
   const nearby = trackGraph(geometry, stations), result = [];
   const xy = n => stations[n].game?.xy ?? stations[n].xy;
+  let expanded;
   const pairs = new Map();
   for (const line of lines) for (const {stations:s} of line.routes)
     for (let i=1;i<s.length;i++) {
@@ -208,6 +271,15 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
         const back=search(end,start,nearby,excluded,true);
         if (back) chain=back.map(({node},i)=>({node,gap:back[i+1]?.gap})).reverse();
       }
+    }
+    if (!chain) {
+      // 역 양쪽에서 각각 이어지는 원본을 우선 사용하고 단절부 한 곳만 곡선으로 잇는다.
+      expanded ??= trackGraph(geometry,stations,true);
+      const blocked=new Set();
+      for (const n of [prev,next]) if (n && n!==a && n!==b)
+        for (const v of expanded(xy(n))) if (dist(v.p,xy(n))<90) blocked.add(v);
+      chain=search(start,end,expanded,blocked) || search(start,end,expanded,blocked,true)
+        || partialConnection(start,end,expanded,blocked);
     }
     // 종착역 등 전후 역이 없는 쪽은 주변 선로의 방향만 참고한다.
     function tangent(p,q) {
@@ -249,7 +321,9 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
     // 역명 정렬로 구간 방향이 뒤집혀도 병행 노선의 좌우 순서는 유지한다.
     result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
   }
-  return alignTracks(result,lines,xy,nearby,verified);
+  const aligned=alignTracks(result,lines,xy,nearby,verified);
+  chungcheongJunction(aligned,geometry);
+  return aligned;
 }
 
 // 같은 역쌍이라도 인접 운행 구간과 실제로 연결되는 선로가 노선마다 다를 수 있다.
@@ -333,4 +407,56 @@ function alignTracks(edges,lines,xy,nearby,verified) {
   }
   return [...output.values()];
 
+}
+
+// 충청선 삼각선과 회덕 분기. 배열 번호 대신 원본 선로의 양 끝 좌표를 검증한다.
+function chungcheongJunction(edges,geometry) {
+  const find=(a,b)=>edges.find(e=>e.a===a && e.b===b && e.names.includes("충청선"));
+  const east=find("대전","회덕"),west=find("서대전","회덕");
+  const cross=find("대전","서대전"),north=find("신탄진","회덕");
+  if (!east || !west || !north || !cross) return;
+  const raw=(a,b)=>geometry.find(g=>dist(g[0],a)<1 && dist(g.at(-1),b)<1);
+  const link=raw([127.428299,36.342023],[127.400250,36.334501]);
+  const fork=raw([127.420752,36.369497],[127.424627,36.379336]);
+  const trunk=geometry.find(g=>fork && dist(g[0],fork[0])<1 && g.some(p=>dist(p,[127.419033,36.364308])<1));
+  if (!link || !fork || !trunk) throw Error("충청선 분기 선로 원본 재확인 필요");
+  function section(edge,point) {
+    const i=edge.points.findIndex(p=>dist(p,point)<1);
+    if (i<0) throw Error("충청선 접속점 재확인 필요 "+edge.a);
+    return edge.points.slice(0,i+1);
+  }
+  // 끊어진 접점에만 짧은 접선 곡선을 넣고 원본을 그대로 이어 붙인다.
+  function join(points,tail,gaps) {
+    const i=points.length-1;
+    if (dist(points[i],tail[0])>.1) {
+      points.push(...bridge(points[i],tail[0],points[i-1],tail[1]));
+      gaps.push([i,points.length-1]);
+    }
+    points.push(...tail.slice(1));
+  }
+  function project(p,a,b) {
+    const v=vector(a,b);
+    return blend(a,b,Math.min(1,Math.max(0,dot(vector(a,p),v)/dot(v,v))));
+  }
+  const station=north.points.at(-1);
+  const foot=project(station,fork[0],trunk[2]);
+  const approach=[west.points[0]],westGaps=[];
+  const approachStart=project(west.points[0],trunk[20],trunk[21]);
+  join(approach,[approachStart,...trunk.slice(2,20).reverse(),foot],westGaps);
+  join(approach,[station],westGaps);
+  Object.assign(west,{points:approach,gaps:westGaps,via:"서대전"});
+  const points=section(east,[127.428911,36.341710]),gaps=[east.gaps[0]];
+  join(points,link.slice(1),gaps);
+  const south=section(west,[127.399952,36.331005]).reverse();
+  // 삼각선의 남서단에서 본선에 접하도록 마지막 직선의 일부만 보완한다.
+  join(points,[blend(trunk[14],trunk[15],.24),...south],gaps);
+  gaps.push([points.length-1-west.gaps[0][1],points.length-1]);
+  Object.assign(cross,{points,gaps,matched:true});
+  // 계룡 방면은 서측 홈을 거쳐 신탄진 방향 본선에 합류한다.
+
+  const branch=section(north,[127.425045,36.380530]), repairs=[north.gaps[0]];
+  join(branch,[fork.at(-1),fork[0]],repairs);
+  branch.push(foot);
+  join(branch,[station],repairs);
+  edges.push({...north,via:"서대전",points:branch,gaps:repairs});
 }

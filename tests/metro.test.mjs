@@ -916,7 +916,7 @@ test("분기점의 접선이 맞는 단절만 보완하고 공용 구간의 좌�
   assert.equal(trace([[127.006,37.008],B]).matched,false);
 });
 
-import { stationApproaches } from "../geometry.mjs";
+import { platformKey, stationApproaches } from "../geometry.mjs";
 test("구로역 진입 선형과 승강장 축을 정렬하고 모든 역의 끝점과 구간 인덱스를 보존", () => {
   const edges=tracks.traces.map(e=>({...e,points:e.points.map(mercator)}));
   const axes=stationApproaches(edges);
@@ -1012,7 +1012,7 @@ test("환승역의 노선별 원본 진입점과 화면 승강장 중심 일치 
     for (const line of edge.names) {
       const {bars}=platformLane(edge,line,path,path,z,()=>true);
       bars.forEach(({x,y},i)=>{
-        const key=JSON.stringify([i?edge.b:edge.a,line]);
+        const key=JSON.stringify([platformKey(edge,i),line]);
         assert.ok(Number.isFinite(x+y));
         if (centers.has(key)) assert.deepEqual([x,y],centers.get(key),key);
         centers.set(key,[x,y]);
@@ -1071,4 +1071,37 @@ test("공릉에서 월계·하계 진입 선로를 신묵까지 노선별로 유
     assert.ok(distance(bars.at(-1),entry(a))<.00012);
   }
   assert.ok(Math.hypot(bars[0][0]-bars[1][0],bars[0][1]-bars[1][1])>.0008);
+});
+
+import { indexSharedRails, railOffsets } from "../geometry.mjs";
+test("역쌍이 다른 합류 노선도 반대 순서의 동일 원본 선분에서 겹치지 않는다",()=>{
+  const a={rawPoints:[[0,0],[1,0],[2,0]],names:["A"],gaps:[]};
+  const b={rawPoints:[[3,1],[2,0],[1,0]],names:["B"],gaps:[]};
+  indexSharedRails([a,b]);
+  const shift=(edge,i)=>railOffsets(edge,edge.names,5,()=>true)(i,edge.names[0],0);
+  assert.equal(Math.abs(shift(a,1)+shift(b,2)),6);
+  assert.equal(shift(a,0),0);
+  assert.equal(railOffsets(a,a.names,5,n=>n==="A")(1,"A",0),0);
+});
+
+test("충청선 서대전 북쪽 삼각선과 회덕 양 방면 홈의 접속",()=>{
+  const rows=tracks.traces.filter(e=>e.names.includes("충청선"));
+  const link=rows.find(e=>e.a==="대전" && e.b==="서대전");
+  assert.ok(link.points.some(([x,y])=>x===127.418347 && y===36.344806));
+  assert.ok(!link.points.some(([x,y])=>x>127.416 && x<127.424 && y<36.33));
+  const platforms=rows.filter(e=>e.b==="회덕").map(e=>({...e,points:e.points.map(mercator)}));
+  stationApproaches(platforms);
+  const centers=[undefined,"서대전"].map(via=>{
+    const pair=platforms.filter(e=>e.via===via);
+    assert.equal(pair.length,2);
+    const positions=pair.map(e=>{
+      const path=e.rawPoints.map(p=>p.map(v=>v*93000));
+      const {lane,bars}=platformLane(e,"충청선",path,path,93000,()=>true);
+      assert.deepEqual(lane.at(-1),[bars[1].x,bars[1].y]);
+      return lane.at(-1);
+    });
+    assert.deepEqual(...positions);
+    return positions[0];
+  });
+  assert.ok(centers[0][0]-centers[1][0]>100);
 });
