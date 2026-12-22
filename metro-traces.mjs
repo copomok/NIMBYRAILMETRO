@@ -107,7 +107,7 @@ function trackGraph(geometry, stations) {
 }
 
 // 인접한 두 역 전용 회랑에서만 탐색한다. 지나친 우회, 역행, 다른 역 경유는 제외한다.
-function search(a,b,nearby,excluded,retry=false) {
+function search(a,b,nearby,excluded,retry=false,anchor=null) {
   const direct = dist(a,b);
   if (direct < 10) return;
   const axis = unit(a,b), radius = retry ? Math.min(450,direct*.27) : Math.min(310,direct*.22);
@@ -130,7 +130,7 @@ function search(a,b,nearby,excluded,retry=false) {
   }
   for (const n of nearby(a)) {
     const d = dist(a,n.p);
-    if (d<=radius) offer(n,d*1.6,null);
+    if (d<=radius && (!anchor || dist(n.p,anchor)<.01)) offer(n,d*1.6,null);
   }
   while (queue.length) {
     const item = queue.pop();
@@ -158,7 +158,7 @@ function search(a,b,nearby,excluded,retry=false) {
     for (const n of candidates) {
       if (n===prev?.node || excluded.has(n)) continue;
       const gap = !node.edges.has(n);
-      if (gap && (!prev || item.gap)) continue;
+      if (gap && (anchor || !prev || item.gap)) continue;
       const v = vector(a,n.p);
       if (Math.abs(v[0]*axis[1]-v[1]*axis[0])>width) continue;
       const dir = unit(node.p,n.p);
@@ -249,5 +249,88 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
     // 역명 정렬로 구간 방향이 뒤집혀도 병행 노선의 좌우 순서는 유지한다.
     result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
   }
-  return result;
+  return alignTracks(result,lines,xy,nearby,verified);
+}
+
+// 같은 역쌍이라도 인접 운행 구간과 실제로 연결되는 선로가 노선마다 다를 수 있다.
+function alignTracks(edges,lines,xy,nearby,verified) {
+  const pair=(a,b)=>JSON.stringify([a,b].sort());
+  const records=new Map(edges.map(e=>[pair(e.a,e.b),e]));
+  const output=new Map();
+  for (const line of lines) {
+    const links=new Map();
+    for (const {stations:s} of line.routes) for (let i=1;i<s.length;i++) {
+      const a=s[i-1],b=s[i];
+      if (a===b) continue;
+      const key=pair(a,b);
+      if (!links.has(key)) links.set(key,{edge:records.get(key),adj:new Map()});
+      const {adj}=links.get(key);
+      for (const [n,m] of [[a,s[i-2]],[b,s[i+1]]]) {
+        if (!m || m===a || m===b) continue;
+        if (!adj.has(n)) adj.set(n,new Set());
+        adj.get(n).add(pair(n,m));
+      }
+    }
+    function entry(edge,n) {
+      if (!edge?.matched) return;
+      const first=edge.a===n, last=edge.points.length-1;
+      const gap=edge.gaps.find(([a,b])=>first ? !a : b===last);
+      return edge.points[gap ? gap[first?1:0] : first?0:last];
+    }
+    for (const item of links.values()) {
+      const {a,b}=item.edge;
+      const neighbor=n=>{
+        const keys=item.adj.get(n);
+        if (keys?.size===1) return links.get([...keys][0])?.edge;
+      };
+      const mismatch=(e,n)=>{
+        const p=entry(neighbor(n),n);
+        return p ? dist(p,entry(e,n)??xy(n)) : dist(xy(n),entry(e,n)??xy(n));
+      };
+      for (const [from,to] of [[a,b],[b,a]]) {
+        const anchor=entry(neighbor(from),from);
+        if (!anchor || dist(anchor,xy(from))>145 || mismatch(item.edge,from)<32) continue;
+        const excluded=new Set();
+        for (const n of [from,to]) {
+          const e=neighbor(n);
+          if (!e) continue;
+          const other=e.a===n ? e.b : e.a;
+          for (const v of nearby(xy(other))) if (dist(v.p,xy(other))<90) excluded.add(v);
+        }
+        const chain=search(xy(from),xy(to),nearby,excluded,false,anchor);
+        if (!chain) continue;
+        const raw=chain.map(c=>c.node.p);
+        if (from!==a) raw.reverse();
+        const points=[xy(a)],gaps=[];
+        if (dist(xy(a),raw[0])>.01) {
+          points.push(...bridge(xy(a),raw[0],null,raw[1]));
+          gaps.push([0,points.length-1]);
+        }
+        points.push(...raw.slice(1));
+        if (dist(points.at(-1),xy(b))>.01) {
+          const i=points.length-1;
+          points.push(...bridge(points[i],xy(b),points[i-1],null));
+          gaps.push([i,points.length-1]);
+        }
+        const candidate={a,b,points,gaps,matched:true};
+        if (mismatch(candidate,to)>mismatch(item.edge,to)+12 ||
+            dist(entry(candidate,to),xy(to))>145) continue;
+        item.edge=candidate;
+      }
+    }
+    for (const {edge} of links.values()) {
+      const {a,b,points}=edge;
+      const id=JSON.stringify([a,b,points]);
+      if (!output.has(id)) output.set(id,{...edge,names:[],verified:0});
+      const e=output.get(id);
+      e.names.push(line.name);
+      if (verified.has(JSON.stringify([line.name,a,b]))) e.verified++;
+    }
+  }
+  for (const e of output.values()) {
+    const order=records.get(pair(e.a,e.b)).names;
+    e.names.sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+  }
+  return [...output.values()];
+
 }

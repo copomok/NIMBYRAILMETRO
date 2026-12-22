@@ -439,6 +439,14 @@ function approachDirection(points, reverse) {
   return Math.atan2(target[1]-at(0)[1],target[0]-at(0)[0]);
 }
 
+// 역 대표 좌표까지의 보완선은 선로 방향을 결정하는 데 사용하지 않는다.
+function railDirection(edge,reverse) {
+  const {points,gaps}=edge;
+  const start=gaps.find(([i])=>i===0)?.[1] ?? 0;
+  const end=gaps.find(([,j])=>j===points.length-1)?.[0] ?? points.length-1;
+  return approachDirection(end>start ? points.slice(start,end+1) : points,reverse);
+}
+
 function platformGroups(edges) {
   const stations=new Map();
   for (const edge of edges) for (const reverse of [false,true]) {
@@ -447,19 +455,25 @@ function platformGroups(edges) {
     const groups=stations.get(station);
     // 같은 노선의 두 접근로가 서로 다른 각도여도 하나의 승강장을 공유한다.
     const shared=groups.filter(g=>edge.names.some(n=>g.lines.has(n)));
-    const group=shared.shift() ?? {lines:new Set(),angles:[]};
+    const group=shared.shift() ?? {lines:new Set(),angles:[],entries:[]};
     if (!groups.includes(group)) groups.push(group);
     for (const other of shared) {
       for (const n of other.lines) group.lines.add(n);
       group.angles.push(...other.angles);
+      group.entries.push(...other.entries);
       groups.splice(groups.indexOf(other),1);
     }
     for (const n of edge.names) group.lines.add(n);
-    group.angles.push(approachDirection(edge.points,reverse));
+    group.angles.push(railDirection(edge,reverse));
+    if (edge.matched) {
+      const last=edge.points.length-1;
+      const gap=edge.gaps.find(([a,b])=>reverse ? b===last : a===0);
+      group.entries.push(edge.points[gap ? gap[reverse?0:1] : reverse?last:0]);
+    }
   }
   for (const [station,groups] of stations) {
     const axes=[];
-    for (const {lines,angles} of groups) {
+    for (const {lines,angles,entries} of groups) {
       // 분기역에서는 가장 반대 방향에 가까운 두 진입로의 중간 축을 택한다.
       let first=angles[0], second=first, best=1;
       for (const a of angles) for (const b of angles) {
@@ -468,8 +482,12 @@ function platformGroups(edges) {
       }
       const angle=best>.99 ? first : Math.atan2(Math.sin(first)-Math.sin(second),
         Math.cos(first)-Math.cos(second));
-      let axis=axes.find(g=>Math.abs(Math.cos(g.angle-angle))>.88);
-      if (!axis) axes.push(axis={angle,lines:new Set(),names:new Set()});
+      // 방향이 비슷해도 떨어진 선로에서는 각자의 진입 각도를 유지한다.
+      let axis=axes.find(g=>Math.abs(Math.cos(g.angle-angle))>.88 &&
+        (!entries.length || !g.entries.length || entries.some(([x,y])=>
+          g.entries.some(([a,b])=>Math.abs((x-a)*Math.sin(angle)-(y-b)*Math.cos(angle))<.0005))));
+      if (!axis) axes.push(axis={angle,lines:new Set(),names:new Set(),entries:[]});
+      axis.entries.push(...entries);
       // 양쪽 진입 방향이 같은 쪽으로 기울면 승강장도 완만하게 휜다.
       if (best<-.35 && axis.bend===undefined) {
         const drift=(Math.sin(first-axis.angle)+Math.sin(second-axis.angle))/2;
@@ -489,14 +507,14 @@ function transferAnchors(edges, platforms) {
     if (!edge.matched) continue;
     for (const end of [0,1]) {
       const groups=platforms.get(end ? edge.b : edge.a);
-      if (groups.length===1 && groups[0].lines.size===1) continue;
+      // 단일 노선 역도 정차 좌표와 선로가 다르면 원본 진입점을 따른다.
       const {points,gaps}=edge, last=points.length-1;
       const at=end ? last : 0;
       const gap=gaps.find(([a,b])=>end ? b===last : a===0);
       const i=gap ? gap[end ? 0 : 1] : at;
       const [x,y]=points[i].map((v,k)=>v-points[at][k]);
       const group=groups.find(g=>g.lines.has(edge.names[0]));
-      const side=Math.cos(approachDirection(points,!!end)-group.angle)<0 ? 0 : 1;
+      const side=Math.cos(railDirection(edge,!!end)-group.angle)<0 ? 0 : 1;
       group.samples ??= new Map();
       for (const name of edge.names) {
         if (!group.samples.has(name)) group.samples.set(name,[[],[]]);
@@ -539,6 +557,7 @@ export function stationApproaches(edges) {
   const platforms = platformGroups(edges);
   transferAnchors(edges,platforms);
   for (const edge of edges) {
+    edge.rawPoints=edge.points.slice();
     const p=edge.points, last=p.length-1;
     for (const reverse of [false,true]) {
       const at=i=>reverse ? last-i : i;
@@ -564,7 +583,7 @@ export function stationApproaches(edges) {
         if (Math.cos(dir-angle)>.65) angle=dir;
       }
       const group=platforms.get(name).find(g=>g.lines.has(edge.names[0]));
-      const direction=approachDirection(p,reverse);
+      const direction=railDirection(edge,reverse);
       // 법선 방향이 뒤집힌 구간은 노선 순서도 뒤집어 같은 쪽으로 진입시킨다.
       const side=Math.cos(group.angle-direction)<0 ? -1 : 1;
       const order=side*(reverse?-1:1)>0 ? edge.names : [...edge.names].reverse();
@@ -617,10 +636,6 @@ export function stationApproaches(edges) {
 
 // 화면 좌표로 승강장과 본선을 하나의 연속 경로로 만든다.
 export function platformLane(edge, line, path, lane, z, accepts) {
-  const lengths=[0];
-  for (let i=1;i<path.length;i++)
-    lengths.push(lengths[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]));
-  const total=lengths.at(-1);
   const bars=edge.ends.map(({group,side},index)=>{
     const {dx,dy,width}=platformOffset(group,line,z,accepts);
     const u=Math.cos(group.angle),v=Math.sin(group.angle);
@@ -629,6 +644,23 @@ export function platformLane(edge, line, path, lane, z, accepts) {
     const bend=(group.bend || 0)*half;
     return {x:x+dx,y:y+dy,u:u*side,v:v*side,half,width,bx:-v*bend,by:u*bend};
   });
+  // 승강장이 원본 선로 위에 있으면 역 대표점까지의 가상 연결 거리를 제거한다.
+  const lengths=[0];
+  let first=0,last=path.length-1;
+  if (edge.matched) for (const [a,b] of edge.gaps) {
+    const end=a===0 ? 0 : b===path.length-1 ? 1 : -1;
+    if (end<0) continue;
+    const {x,y,width}=bars[end], p=path[end?a:b];
+    if (Math.hypot(x-p[0],y-p[1])<=Math.max(width*2,z*.0002)) {
+      if (end) last=a;
+      else first=b;
+    }
+  }
+  if (first>=last) {first=0;last=path.length-1;}
+  for (let i=1;i<path.length;i++)
+    lengths.push(lengths[i-1]+(i<=first || i>last ? 0 :
+      Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1])));
+  const total=lengths.at(-1);
   const points=[], indices=[];
   const joins=bars.map(({x,y,u,v,half,bx,by},end)=>{
     let reach=Math.min(total*.46,Math.max(half*3,z*.0036));

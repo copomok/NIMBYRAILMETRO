@@ -941,7 +941,7 @@ test("병행 승강장 간격과 앞뒤 진입선 접선이 확대 배율과 무
   stationApproaches(edges);
   for (const z of [46000,93000,370000]) {
     const paths=edges.map(e=>e.names.map(name=>{
-      const path=e.points.map(p=>p.map(x=>x*z));
+      const path=e.rawPoints.map(p=>p.map(x=>x*z));
       const {lane,bars,gaps}=platformLane(e,name,path,path,z,()=>true);
       const {x,y,u,v,half}=bars[1];
       assert.deepEqual(lane.at(-1),[x,y]);
@@ -963,7 +963,7 @@ test("수영역 포함 전 역에서 같은 노선 승강장을 하나로 연결
     assert.equal(names.length,new Set(names).size,station);
   }
   for (const z of [46603,93206,186412,372824]) for (const e of edges) {
-    const path=e.points.map(p=>p.map(x=>x*z));
+    const path=e.rawPoints.map(p=>p.map(x=>x*z));
     for (const line of e.names) {
       const {lane}=platformLane(e,line,path,path,z,()=>true);
       for (const station of [e.a,e.b]) {
@@ -1052,4 +1052,23 @@ test("출발 가속과 도착 감속은 정차 시간을 침범하지 않고 구
     assert.ok(at(.01)<.01 && at(.99)>.99);
     for(let i=1;i<=100;i++) assert.ok(at(i/100)>at((i-1)/100));
   }
+});
+
+test("공릉에서 월계·하계 진입 선로를 신묵까지 노선별로 유지한다",()=>{
+  const edges=tracks.traces.filter(e=>[e.a,e.b].includes("공릉"))
+    .map(e=>({...e,points:e.points.map(mercator)}));
+  stationApproaches(edges);
+  const bars=[];
+  for (const [line,prev] of [["경부선","월계"],["신노원선","하계"]]) {
+    const [a,b]=[prev,"신묵"].map(n=>edges.find(e=>e.a==="공릉" && e.b===n && e.names.includes(line)));
+    const entry=e=>e.rawPoints[e.gaps.find(([i])=>!i)?.[1]??0];
+    const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+    assert.ok(distance(entry(a),entry(b))<.00012);
+    const z=186412;
+    const path=b.rawPoints.map(p=>p.map(v=>v*z));
+    const {bars:[{x,y}]}=platformLane(b,line,path,path,z,()=>true);
+    bars.push([x/z,y/z]);
+    assert.ok(distance(bars.at(-1),entry(a))<.00012);
+  }
+  assert.ok(Math.hypot(bars[0][0]-bars[1][0],bars[0][1]-bars[1][1])>.0008);
 });

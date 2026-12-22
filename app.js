@@ -1251,7 +1251,7 @@ function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
       const sign=end ? -side : side;
       names.sort((a,b)=>sign*(order.indexOf(a)-order.indexOf(b)));
     }
-    const path = edge.points.map(project);
+    const path = (z>=22000 ? edge.rawPoints : edge.points).map(project);
     stops.add(edge.a);
     stops.add(edge.b);
     for (const [i,name] of names.entries()) {
@@ -1856,7 +1856,7 @@ function stationShift(station,line,z,accepts=()=>true) {
   const group=platformGroups.get(station)?.find(g=>g.names.has(line));
   return z>=22000 && group && accepts(line) ? platformOffset(group,line,z,accepts) : {dx:0,dy:0};
 }
-const traces = new Map();
+const traces = [], lineTraces = new Map();
 
 function loadTracks() {
   if (tracks || loadingTracks) return;
@@ -1868,10 +1868,15 @@ function loadTracks() {
       for (const edge of payload.traces) {
         const points = edge.points;
         const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-        traces.set(segmentKey(edge.a,edge.b), {
+        const trace = {
           ...edge, points, left: Math.min(...xs), right: Math.max(...xs),
           top: Math.min(...ys), bottom: Math.max(...ys),
-        });
+        };
+        traces.push(trace);
+        for (const line of edge.names) {
+          if (!lineTraces.has(line)) lineTraces.set(line,new Map());
+          lineTraces.get(line).set(segmentKey(edge.a,edge.b),trace);
+        }
       }
       tracks = payload.geometry.map((path) => {
         const points = path.map(mercator);
@@ -2297,7 +2302,7 @@ function setupMap() {
         if (!pts[a] || !pts[b]) return [];
         const key = segmentKey(a, b);
         if (geo) {
-          const trace = traces.get(key);
+          const trace = lineTraces.get(t.line)?.get(key);
           if (!trace?.names.includes(t.line)) return [];
           const lane=network?.lanes.get(trace)?.get(t.line) ?? trace.points.map(projectPoint);
           path.push(...(a===trace.a ? lane : [...lane].reverse()));
