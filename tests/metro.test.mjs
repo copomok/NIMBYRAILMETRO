@@ -1105,3 +1105,32 @@ test("충청선 서대전 북쪽 삼각선과 회덕 양 방면 홈의 접속",(
   });
   assert.ok(centers[0][0]-centers[1][0]>100);
 });
+
+test("입체 분기 후보는 양단이 평행하고 원본으로 이어진 두 선로만 분리한다",()=>{
+  const high=[[127,37.00003],[127.003,37.00003],[127.006,37.0008],[127.009,37.00003],[127.012,37.00003]];
+  const low=high.map(([x,y])=>[x,74-y]);
+  const trace=geometry=>metroTraces(geometry,{A:{xy:[127,37]},B:{xy:[127.012,37]}},
+    [{name:"시험선",routes:[{stations:["A","B"]}]}],new Set(),{});
+  const paths=trace([high,low]);
+  assert.equal(paths.length,2);
+  assert.ok(paths.find(p=>p.from==="A").points.some(([,y])=>y<36.9995));
+  assert.ok(paths.find(p=>p.from==="B").points.some(([,y])=>y>37.0005));
+  assert.equal(trace([high,low.slice(0,2),low.slice(3)]).length,1);
+  assert.equal(trace([high,[[127.006,36.99],[127.006,37.01]]]).length,1);
+});
+
+test("성주 하빈은 북쪽 연결곡선을 거치고 모든 방향별 선형이 쌍을 이룬다",()=>{
+  const directional=tracks.traces.filter(e=>e.from);
+  for (const e of directional) {
+    const pair=directional.filter(f=>e.a===f.a && e.b===f.b && f.names.includes(e.names[0]));
+    assert.deepEqual(pair.map(f=>f.from).sort(),[e.a,e.b]);
+    assert.notDeepEqual(pair[0].points,pair[1].points);
+  }
+  const paths=directional.filter(e=>e.a==="성주" && e.b==="하빈");
+  assert.equal(paths.length,2);
+  for (const e of paths) {
+    assert.ok(e.points.some(([x,y])=>x>128.35 && x<128.38 && y>35.973));
+    const tip=e.from==="성주" ? 128.35164 : 128.358732;
+    assert.ok(e.points.some(([x])=>x===tip));
+  }
+});

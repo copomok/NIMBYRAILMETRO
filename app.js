@@ -1779,7 +1779,7 @@ function mapPage() {
     ) +
     "<small>" +
     (mapMode === "지리"
-      ? "승강장 위치는 선로 기준 추정 · 회색은 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
+      ? "승강장 위치와 복선 운행 방향은 추정 · 회색은 전체 선로 · 흰 점선은 보완 구간 · 열차 위치는 시간표 기반 추정"
       : "일반 노선도 · 색 점이 있는 표지는 환승역 · 나란한 선은 공유 구간") +
     " · 노선 선택 시 사각형은 급행 정차 · 열차를 눌러 시간표 기반 운행 구간 확인</small>" +
     (pickedTrip ? mapTrainPanel(trip) : selected ? stationPanel(selected) : "")
@@ -1898,6 +1898,10 @@ function loadTracks() {
           if (!lineTraces.has(line)) lineTraces.set(line,new Map());
           const key=segmentKey(edge.a,edge.b);
           const table=lineTraces.get(line);
+          if (edge.from) {
+            table.set(key+"|from:"+edge.from,trace);
+            continue;
+          }
           if (!edge.via || !table.has(key)) table.set(key,trace);
           if (edge.via) table.set(key+"|"+edge.via,trace);
         }
@@ -2329,7 +2333,7 @@ function setupMap() {
           const table=lineTraces.get(t.line);
           const via=t.line==="충청선" && (a==="회덕" || b==="회덕") &&
             t.s.some(s=>s.n==="서대전" || s.n==="계룡" || s.n==="남대전");
-          const trace = (via && table?.get(key+"|서대전")) || table?.get(key);
+          const trace = table?.get(key+"|from:"+a) || (via && table?.get(key+"|서대전")) || table?.get(key);
           if (!trace?.names.includes(t.line)) return [];
           const lane=network?.lanes.get(trace)?.get(t.line) ?? trace.points.map(projectPoint);
           path.push(...(a===trace.a ? lane : [...lane].reverse()));

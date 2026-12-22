@@ -127,7 +127,7 @@ function trackGraph(geometry, stations, junctions=false) {
 }
 
 // 인접한 두 역 전용 회랑에서만 탐색한다. 지나친 우회, 역행, 다른 역 경유는 제외한다.
-function search(a,b,nearby,excluded,retry=false,anchor=null) {
+function search(a,b,nearby,excluded,retry=false,anchor=null,exits=null) {
   const direct = dist(a,b);
   if (direct < 10) return;
   const axis = unit(a,b), radius = retry ? Math.min(450,direct*.27) : Math.min(310,direct*.22);
@@ -158,7 +158,7 @@ function search(a,b,nearby,excluded,retry=false,anchor=null) {
     if (best.get(item.node)!==item) continue;
     const {node,prev,cost} = item;
     const remaining = dist(node.p,b);
-    if (remaining<=radius && prev && !item.gap && cost+1.6*remaining<limit) {
+    if ((!exits || exits.includes(node)) && remaining<=radius && prev && !item.gap && cost+1.6*remaining<limit) {
       winner=item;
       limit=cost+1.6*remaining;
     }
@@ -323,6 +323,8 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
   }
   const aligned=alignTracks(result,lines,xy,nearby,verified);
   chungcheongJunction(aligned,geometry);
+  seongjuJunction(aligned,geometry);
+  directionalRails(aligned,nearby);
   return aligned;
 }
 
@@ -459,4 +461,109 @@ function chungcheongJunction(edges,geometry) {
   branch.push(foot);
   join(branch,[station],repairs);
   edges.push({...north,via:"서대전",points:branch,gaps:repairs});
+}
+
+// 선로별 방향 정보가 없는 저장본에서 양 끝 접선과 평행 진입선으로 복선 후보를 제한한다.
+function directionalRails(edges,nearby) {
+  const extra=[];
+  for (const edge of edges) {
+    if (!edge.matched || edge.via || edge.from || edge.a==="회덕" || edge.b==="회덕") continue;
+    const {points:p,gaps}=edge, last=p.length-1;
+    const start=gaps.find(([a])=>!a)?.[1]??0;
+    const end=gaps.find(([,b])=>b===last)?.[0]??last;
+    if (end<=start || gaps.some(([a,b])=>a && b!==last)) continue;
+    const main=p.slice(start,end+1);
+    const parallel=(a,b)=>nearby(a).filter(n=>{
+      const d=dist(n.p,a);
+      return d>=2 && d<=24 && [...n.edges].some(m=>dot(unit(n.p,m.p),unit(a,b))>.96);
+    });
+    const fronts=parallel(main.at(-1),main.at(-2));
+    const exits=parallel(main[0],main[1]);
+    if (!fronts.length || !exits.length) continue;
+    const blocked=new Set();
+    for (const point of main) for (const n of nearby(point))
+      if (dist(n.p,point)<1) blocked.add(n);
+    const span=dist(main[0],main.at(-1));
+    const lengthOf=path=>path.slice(1).reduce((s,q,i)=>s+dist(q,path[i]),0);
+    const total=lengthOf(main);
+    let best,score=Infinity;
+    for (const front of fronts) {
+      const chain=search(front.p,main[0],nearby,blocked,false,front.p,exits);
+      if (!chain) continue;
+      const alt=chain.map(c=>c.node.p).reverse();
+      if (dot(unit(alt[0],alt[1]),unit(main[0],main[1]))<.94 ||
+          dot(unit(alt.at(-2),alt.at(-1)),unit(main.at(-2),main.at(-1)))<.94) continue;
+      const delta=Math.abs(lengthOf(alt)-total);
+      if (delta>total*.15) continue;
+      const side=(a,b,q)=>{
+        const [x,y]=unit(a,b),[u,v]=vector(a,q);
+        return x*v-y*u;
+      };
+      const first=side(main[0],main[1],alt[0]);
+      const final=side(main.at(-1),main.at(-2),alt.at(-1));
+      if (first*final>=0 || Math.min(Math.abs(first),Math.abs(final))<2) continue;
+      // 양 끝에서는 나란하고 중간에서만 벌어지는 경우. 인접한 별개 노선 우회는 제외한다.
+      const separation=(a,b)=>Math.max(...a.map(q=>Math.min(...b.slice(1).map((r,i)=>{
+        const v=vector(b[i],r),t=dot(vector(b[i],q),v)/(dot(v,v)||1);
+        return dist(q,blend(b[i],r,Math.min(1,Math.max(0,t))));
+      }))));
+      const width=Math.max(separation(main,alt),separation(alt,main));
+      if (width<36 || width>Math.min(1500,span*.23)) continue;
+      const cost=delta+dist(main[0],alt[0])+dist(main.at(-1),alt.at(-1));
+      if (cost<score) { score=cost; best={alt,first}; }
+    }
+    if (!best) continue;
+    const {alt,first}=best;
+    const reverse=assemble(edge,[alt]);
+    edge.from=first>0 ? edge.a : edge.b;
+    reverse.from=first>0 ? edge.b : edge.a;
+    extra.push(reverse);
+  }
+  edges.push(...extra);
+}
+
+// 실제 선로 사이에 비어 있는 부분만 접선에 맞춰 보완한다.
+function assemble(edge,parts) {
+  const points=[edge.points[0]],gaps=[];
+  for (const part of [...parts,[edge.points.at(-1)]]) {
+    const i=points.length-1;
+    if (dist(points[i],part[0])>.01) {
+      points.push(...bridge(points[i],part[0],points[i-1],part[1]));
+      gaps.push([i,points.length-1]);
+    }
+    points.push(...part.slice(1));
+  }
+  return {...edge,points,gaps,matched:true};
+}
+
+function seongjuJunction(edges,geometry) {
+  const i=edges.findIndex(e=>e.a==="성주" && e.b==="하빈" && e.names.includes("고령하양선"));
+  if (i<0) return;
+  const edge=edges[i];
+  const locate=(x,y)=>geometry.find(g=>g.some(p=>dist(p,[x,y])<.15));
+  const south=locate(128.287814,35.929904), north=locate(128.287777,35.929937);
+  const turnout=locate(128.357024,35.970979);
+  const inner=locate(128.35164,35.967637), outer=locate(128.358732,35.974197);
+  const east=locate(128.404349,35.907027), west=locate(128.392409,35.949193);
+  if (![south,north,turnout,inner,outer,east,west].every(Boolean))
+    throw Error("성주 하빈 분기 원본 확인 필요");
+  function foot(q,a,b) {
+    const v=vector(a,b);
+    return blend(a,b,Math.max(0,Math.min(1,dot(vector(a,q),v)/dot(v,v))));
+  }
+  // 동쪽 본선은 접속점의 수선 발에서 이어 붙여 수 km의 원본이 보완선으로 바뀌지 않게 한다.
+  const start=edge.points[0];
+  const approach=geometry.find(g=>g.some(p=>dist(p,south[0])<.15) && g.some(p=>dist(p,[128.254263,35.913961])<.15));
+  const eastAt=east.findIndex(p=>dist(p,[128.392464,35.949202])<.15);
+  const westAt=west.findIndex(p=>dist(p,[128.392409,35.949193])<.15);
+  if (!approach || eastAt<0 || westAt<1) throw Error("성주 분기 접근선 확인 필요");
+  const toHabin=assemble(edge,[
+    [foot(start,approach[2],south[0]),...south.slice(0,6),foot(inner.at(-1),turnout[1],turnout[2])],
+    inner.slice(1,-1).reverse(),[foot(inner[0],west[westAt],west[westAt-1]),west[westAt-1]]
+  ]);
+  const toSeongju=assemble(edge,[
+    [foot(start,north[1],north[2]),...north.slice(2)],
+    outer.slice(1,-1).reverse(),[foot(outer[0],east[eastAt],east[eastAt+1]),...east.slice(eastAt+1,eastAt+3)]
+  ]);
+  edges.splice(i,1,{...toHabin,from:edge.a},{...toSeongju,from:edge.b});
 }
