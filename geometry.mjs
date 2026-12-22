@@ -447,10 +447,14 @@ function railDirection(edge,reverse) {
   return approachDirection(end>start ? points.slice(start,end+1) : points,reverse);
 }
 
+export function platformKey(edge,end) {
+  return end ? (edge.via ? edge.b+"|"+edge.via : edge.b) : edge.a;
+}
+
 function platformGroups(edges) {
   const stations=new Map();
   for (const edge of edges) for (const reverse of [false,true]) {
-    const station=reverse ? edge.b : edge.a;
+    const station=platformKey(edge,reverse);
     if (!stations.has(station)) stations.set(station,[]);
     const groups=stations.get(station);
     // 같은 노선의 두 접근로가 서로 다른 각도여도 하나의 승강장을 공유한다.
@@ -506,7 +510,7 @@ function transferAnchors(edges, platforms) {
   for (const edge of edges) {
     if (!edge.matched) continue;
     for (const end of [0,1]) {
-      const groups=platforms.get(end ? edge.b : edge.a);
+      const groups=platforms.get(platformKey(edge,end));
       // 단일 노선 역도 정차 좌표와 선로가 다르면 원본 진입점을 따른다.
       const {points,gaps}=edge, last=points.length-1;
       const at=end ? last : 0;
@@ -548,7 +552,7 @@ export function platformOffset(group,line,z,accepts) {
   const positions=names.map(n=>(group.centers.get(n)?.across || 0)*z);
   const middle=positions.reduce((a,b)=>a+b,0)/positions.length;
   for (let i=1;i<positions.length;i++)
-    positions[i]=Math.max(positions[i],positions[i-1]+width+5);
+    positions[i]=Math.max(positions[i],positions[i-1]+(width+5)*Math.min(1,z/22000));
   const across=positions[names.indexOf(line)]+middle-positions.reduce((a,b)=>a+b,0)/positions.length;
   return {dx:along*u-across*v,dy:along*v+across*u,width};
 }
@@ -561,7 +565,7 @@ export function stationApproaches(edges) {
     const p=edge.points, last=p.length-1;
     for (const reverse of [false,true]) {
       const at=i=>reverse ? last-i : i;
-      const origin=p[at(0)], name=reverse ? edge.b : edge.a;
+      const origin=p[at(0)], name=platformKey(edge,reverse);
       const delta=i=>p[at(i)].map((x,k)=>x-origin[k]);
       const distance=i=>Math.hypot(...delta(i));
       const gap=edge.gaps.find(([a,b])=>reverse ? b===last : a===0);
@@ -650,18 +654,15 @@ export function platformLane(edge, line, path, lane, z, accepts) {
   if (edge.matched) for (const [a,b] of edge.gaps) {
     const end=a===0 ? 0 : b===path.length-1 ? 1 : -1;
     if (end<0) continue;
-    const {x,y,width}=bars[end], p=path[end?a:b];
-    if (Math.hypot(x-p[0],y-p[1])<=Math.max(width*2,z*.0002)) {
-      if (end) last=a;
-      else first=b;
-    }
+    if (end) last=a;
+    else first=b;
   }
   if (first>=last) {first=0;last=path.length-1;}
   for (let i=1;i<path.length;i++)
     lengths.push(lengths[i-1]+(i<=first || i>last ? 0 :
       Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1])));
   const total=lengths.at(-1);
-  const points=[], indices=[];
+  const points=[], indices=[], distances=[];
   const joins=bars.map(({x,y,u,v,half,bx,by},end)=>{
     let reach=Math.min(total*.46,Math.max(half*3,z*.0036));
     // 역 진입부에 원본 선로의 짧은 역행 구간이 있으면 그 너머에서 합류한다.
@@ -688,6 +689,7 @@ export function platformLane(edge, line, path, lane, z, accepts) {
   });
   function add(i,t) {
     const d=lengths[i]+t*(lengths[i+1]-lengths[i]);
+    distances.push(d);
     const end=d>total/2 ? 1 : 0;
     const {x,y,u,v,half}=bars[end], distance=end ? total-d : d;
     const {reach,from,target,entry,exit,handle}=joins[end];
@@ -726,5 +728,47 @@ export function platformLane(edge, line, path, lane, z, accepts) {
   }
   indices.push(points.length);
   add(path.length-2,1);
-  return {lane:points,bars,gaps:edge.gaps.map(([a,b])=>[indices[a],indices[b]])};
+  return {lane:points,bars,gaps:edge.gaps.flatMap(([a,b])=>{
+    if (a>=first && b<=last) return [[indices[a],indices[b]]];
+    const end=Number(a!==0), {x,y,width}=bars[end];
+    const p=path[end?a:b];
+    if (Math.hypot(x-p[0],y-p[1])<=Math.max(width*2,z*.0002)) return [];
+    const reach=joins[end].reach;
+    const i=distances.findIndex(d=>d>=(end ? total-reach : reach));
+    return [end ? [i,indices.at(-1)] : [0,i]];
+  })};
+}
+
+// 역쌍이 달라도 같은 원본 선분을 사용하면 노선별로 자리를 한 번만 배정한다.
+// 방향이 반대인 운행 경로는 법선도 반대로 적용한다. 추정 곡선은 합치지 않는다.
+export function indexSharedRails(edges) {
+  const rails=new Map();
+  for (const edge of edges) {
+    const points=edge.rawPoints;
+    edge.rails=[];
+    for (let i=1;i<points.length;i++) {
+      if (edge.gaps.some(([a,b])=>a<i && i<=b)) continue;
+      const a=String(points[i-1]),b=String(points[i]);
+      if (a===b) continue;
+      const key=a<b ? a+"|"+b : b+"|"+a;
+      if (!rails.has(key)) rails.set(key,{start:a,names:new Set()});
+      const rail=rails.get(key);
+      for (const name of edge.names) rail.names.add(name);
+      edge.rails[i]={rail,sign:rail.start===a ? 1 : -1};
+    }
+  }
+}
+
+export function railOffsets(edge,names,width,accepts) {
+  const slots=edge.rails.map(({rail,sign})=>{
+    if (rail.names.size<=edge.names.length) return null;
+    const order=[...rail.names].filter(accepts);
+    if (order.length<=names.length) return null;
+    return new Map(order.map((name,i)=>[name,sign*(i-(order.length-1)/2)*(width+1)]));
+  });
+  return (i,name,base)=>{
+    const a=slots[i],b=slots[i+1];
+    if (a && b) return (a.get(name)+b.get(name))/2;
+    return a?.get(name) ?? b?.get(name) ?? base;
+  };
 }
