@@ -1233,7 +1233,8 @@ function drawPlatforms(ctx,platforms) {
     ctx.stroke();
   }
 }
-function paintNetwork(ctx, project, w, h, width, z, accepts = () => true) {
+function paintNetwork(ctx, project, w, h, z, accepts = () => true) {
+  const width=Math.max(1.4,Math.min(5,Math.log2(z*360/256)-9));
   const platforms=new Map(), lanes=new Map();
   const margin=z>=22000 ? 200+z*.0018 : 10;
   const visible = new Set(), stops = new Set();
@@ -1404,7 +1405,7 @@ function stationPreview() {
   const shift=stationShift(selected,host.dataset.line,z);
   const project = ([u,v]) => [w/2+(u-x)*z-shift.dx,h/2+(v-y)*z-shift.dy];
   drawBasemap(ctx,project,z,w,h,document.documentElement.dataset.theme==="다크");
-  const {visible,stops,platforms} = paintNetwork(ctx,project,w,h,Math.max(1.4,Math.min(5,level-9)),z);
+  const {visible,stops,platforms} = paintNetwork(ctx,project,w,h,z);
   host.dataset.lines = [...visible].join("|");
   const labels = [];
   for (const n of new Set([selected,...stops])) {
@@ -1412,38 +1413,19 @@ function stationPreview() {
     const [a,b] = bar ? [bar.x,bar.y] : project(point(n));
     if (a<0 || a>w || b<0 || b>h || (level<10 && n!==selected)) continue;
     const active = n===selected;
-    const colors = stations[n].lines.filter(l=>visible.has(l)).map(l=>lines[l].color);
-    const radius = active ? 9 : 4;
     if (platforms.has(n)) {
       platformLabel(ctx,n,platforms.get(n),active && host.dataset.line);
       continue;
-    } else {
-      ctx.beginPath();
-      ctx.arc(a,b,radius,0,2*Math.PI);
-      ctx.fillStyle = "white";
-      ctx.fill();
-      ctx.lineWidth = active ? 3 : 2;
-      ctx.strokeStyle = colors.length===1 ? colors[0] : "#203047";
-      ctx.stroke();
-      if (active) {
-        ctx.beginPath();
-        ctx.arc(a,b,5,0,2*Math.PI);
-        ctx.fillStyle = host.dataset.color;
-        ctx.fill();
-      }
     }
-    ctx.font = (active ? "bold 14px" : "600 12px")+" system-ui";
+    const radius=geoStop(ctx,n,a,b,visible,active && host.dataset.color);
+    ctx.font=geoFont(n);
     const width = ctx.measureText(n).width;
     const left = a+radius+5+width<w-46 ? a+radius+5 : a-radius-width-5;
     const top = b<26 ? b+20 : b-8;
     if (!active && (left<2 || left+width>w-45 || top>h-20 ||
       labels.some(([x,y,r])=>Math.abs(y-top)<18 && left<r+4 && left+width>x-4))) continue;
     labels.push([left,top,left+width]);
-    ctx.strokeStyle = "white";
-    ctx.lineWidth = 4;
-    ctx.strokeText(n,left,top);
-    ctx.fillStyle = "#182037";
-    ctx.fillText(n,left,top);
+    geoName(ctx,n,left,top);
   }
 }
 
@@ -1795,9 +1777,33 @@ function scale(k, anchor = { x: 0, y: 0 }, target = anchor) {
   dy = target.y + (base.dy - anchor.y) * ratio;
   draw();
 }
-function matchedStop(n) {
-  const match = stations[n].game;
-  return match && (!focus || match.lines.includes(focus)) ? match : null;
+// 역 위치 미리보기와 전체 지리 지도에서 같은 축척과 역 기호를 사용한다.
+function geoStop(ctx,n,x,y,visible,selectedColor) {
+  const routes=stations[n].lines.filter(line=>visible.has(line));
+  const radius=selectedColor ? 9 : 4;
+  ctx.beginPath();
+  ctx.arc(x,y,radius,0,Math.PI*2);
+  ctx.fillStyle="#fff";
+  ctx.fill();
+  ctx.lineWidth=selectedColor ? 3 : 2;
+  ctx.strokeStyle=routes.length===1 ? lines[routes[0]].color : "#203047";
+  ctx.stroke();
+  if (selectedColor) {
+    ctx.beginPath();
+    ctx.arc(x,y,5,0,Math.PI*2);
+    ctx.fillStyle=selectedColor;
+    ctx.fill();
+  }
+  return radius;
+}
+const geoFont=n=>(n===selected ? "bold 14px" : "600 12px")+" system-ui";
+function geoName(ctx,n,x,y) {
+  ctx.font=geoFont(n);
+  ctx.strokeStyle="#fff";
+  ctx.lineWidth=4;
+  ctx.strokeText(n,x,y);
+  ctx.fillStyle="#182037";
+  ctx.fillText(n,x,y);
 }
 let areas, loadingAreas;
 const tiles = new Map();
@@ -2227,18 +2233,21 @@ function setupMap() {
       ctx.lineWidth = Math.min(2.4, Math.max(0.8, z / 700));
       c.dataset.trackCount = String(visible);
       ctx.strokeStyle = css.getPropertyValue("--track").trim();
-      ctx.globalAlpha = .35;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      network=paintNetwork(ctx,projectPoint,w,h,Math.max(1.45,Math.min(5,Math.log2(z)-7)),z,n=>platformLines.has(n));
+      if (z>=22000) {
+        ctx.globalAlpha=.35;
+        ctx.stroke();
+        ctx.globalAlpha=1;
+      }
+      network=paintNetwork(ctx,projectPoint,w,h,z,n=>platformLines.has(n));
     }
     const detail = geo ? zoom > 3 || focus : z >= 4;
     const close = !geo && z >= 5;
     const muted = css.getPropertyValue("--muted").trim();
+    const showLogos=!geo || z>=4000;
     const badges = [];
     const fontFor = (n) =>
       geo
-        ? "600 12px system-ui,sans-serif"
+        ? geoFont(n)
         : (services.get(n)?.size > 1 || n === selected || terminals.has(n)
             ? "700 " + (close ? 14 : 12)
             : "500 " + (close ? 13 : 11)) + "px system-ui,sans-serif";
@@ -2437,7 +2446,27 @@ function setupMap() {
     }
     if (!geo) ctx.letterSpacing = "0.45px";
     ctx.font = "600 12px system-ui,sans-serif";
+    const important = new Set(
+      highlight && chosen
+        ? chosen.flatMap((l) => [l.stops[0].n, l.stops.at(-1).n])
+        : [],
+    );
+    if ((geo ? z<250 : !detail) && !focus && !highlight) {
+      // 전체 보기에서도 지역별로 가장 많은 노선이 만나는 역을 먼저 배치한다.
+      const hubs = new Map();
+      for (const l of ls)
+        for (const route of l.routes)
+          for (const n of route.stations) {
+            const old = hubs.get(l.region);
+            if (!old || services.get(n)?.size > services.get(old)?.size)
+              hubs.set(l.region, n);
+          }
+      for (const n of hubs.values()) important.add(n);
+    }
+    const hiddenStop = n => geo && z<256*2**9/360 && !focus &&
+      n!==selected && !important.has(n) && stations[n].lines.length<(z<250 ? 4 : 2);
     for (const n of active) {
+      if (hiddenStop(n)) continue;
       const [x, y] = xy(n);
       if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue;
       const half =
@@ -2449,23 +2478,6 @@ function setupMap() {
         ry = 4 + (horizontal ? 0 : half);
       for (let i = -rx; i <= rx; i += 2)
         for (let j = -ry; j <= ry; j += 2) avoid.add(cellKey(x + i, y + j));
-    }
-    const important = new Set(
-      highlight && chosen
-        ? chosen.flatMap((l) => [l.stops[0].n, l.stops.at(-1).n])
-        : [],
-    );
-    if (!geo && !detail && !focus && !highlight) {
-      // 전체 보기에서도 지역별로 가장 많은 노선이 만나는 역을 먼저 배치한다.
-      const hubs = new Map();
-      for (const l of ls)
-        for (const route of l.routes)
-          for (const n of route.stations) {
-            const old = hubs.get(l.region);
-            if (!old || services.get(n)?.size > services.get(old)?.size)
-              hubs.set(l.region, n);
-          }
-      for (const n of hubs.values()) important.add(n);
     }
     labels = [];
     const occupied = new Set();
@@ -2480,11 +2492,12 @@ function setupMap() {
       const [x, y] = xy(n);
       const bars=network?.platforms.get(n);
       if ((x < 0 || x > w || y < 0 || y > h) && !bars) continue;
+      if (hiddenStop(n)) continue;
       const cell = Math.floor(x / 11) + "," + Math.floor(y / 11);
       if (occupied.has(cell)) continue;
       occupied.add(cell);
 
-      const r = Math.max(
+      let r = Math.max(
         radii.get(n) || 0,
         n === selected
           ? 7
@@ -2511,7 +2524,10 @@ function setupMap() {
         if (visible.length) labels.push(platformLabel(ctx,n,bar,visible.includes(preferred)?preferred:visible[0]));
         continue;
       }
-      if (!geo && transfer && detail) {
+      if (geo) {
+        const line=bandLine || focus || stations[n].lines[0];
+        r=geoStop(ctx,n,x,y,network?.visible ?? platformLines,n===selected && lines[line]?.color);
+      } else if (transfer && detail) {
         ctx.save();
         ctx.translate(x, y);
         if (!horizontal) ctx.rotate(Math.PI / 2);
@@ -2529,44 +2545,15 @@ function setupMap() {
           ctx.fill();
         });
         ctx.restore();
-      } else if (!bar && (
-        geo ||
-        detail ||
-        transfer ||
-        n === selected ||
-        important.has(n)
-      )) {
-        const radius = geo
-          ? r
-          : n === selected
-            ? 6
-            : detail
-              ? close
-                ? 3
-                : 2
-              : Math.min(2.4, z + 0.5);
-        ctx.fillStyle = geo
-          ? matchedStop(n)
-            ? lines[focus || matchedStop(n).lines[0]].color
-            : paper
-          : "#fff";
-        ctx.strokeStyle = geo
-          ? r < 3
-            ? lines[focus || stations[n].lines[0]].color
-            : ink
-          : transfer
-            ? "#242836"
-            : lines[routes[0] || stations[n].lines[0]].color;
-        ctx.lineWidth = geo || !detail ? 1 : 1.65;
+      } else if (detail || transfer || n===selected || important.has(n)) {
+        const radius=n===selected ? 6 : detail ? (close ? 3 : 2) : Math.min(2.4,z+.5);
+        ctx.fillStyle="#fff";
+        ctx.strokeStyle=transfer ? "#242836" : lines[routes[0] || stations[n].lines[0]].color;
+        ctx.lineWidth=detail ? 1.65 : 1;
         ctx.beginPath();
-        ctx.arc(x, y, radius, 0, 7);
+        ctx.arc(x,y,radius,0,7);
         ctx.fill();
         ctx.stroke();
-        if (r > 3 && geo) {
-          ctx.beginPath();
-          ctx.arc(x, y, 2, 0, 7);
-          ctx.stroke();
-        }
       }
       if (!bar && express.has(n) && focus && r >= 2) {
         const extent = Math.max(4, half + size + 1);
@@ -2584,7 +2571,7 @@ function setupMap() {
       )
         continue;
       const width = Math.ceil(ctx.measureText(n).width) + 4 +
-        (stations[n].highSpeed?.length ?? 0) * 29;
+        (showLogos ? stations[n].highSpeed?.length ?? 0 : 0) * 29;
       const gap = !geo && detail ? (transfer ? size + 5 : 9) : r + 5;
       const gx = gap + (horizontal ? half : 0),
         gy = gap + (horizontal ? 0 : half);
@@ -2597,6 +2584,7 @@ function setupMap() {
         [x - width / 2, y - gy - 2],
       ];
       const options = [
+        ...(geo ? [[x+gx,y-8],[x-width-gx,y-8]] : []),
         ...(horizontal ? [...side, ...stack] : [...stack, ...side]),
         ...[0, 6].flatMap((d) => [
           [x + gx + d, y - 6 - d],
@@ -2619,7 +2607,6 @@ function setupMap() {
           )
         )
           return false;
-        if (geo) return true;
         for (let i = a - 1; i < a + width + 2; i += 3)
           for (let j = b - 13; j <= b + 5; j += 3)
             if (avoid.has(cellKey(i, j))) return false;
@@ -2666,16 +2653,16 @@ function setupMap() {
       }
     }
     for (const [x, y, width, n] of labels) {
-      ctx.font = fontFor(n);
-      ctx.strokeStyle = paper;
-      ctx.lineWidth = geo ? 4 : 1.5;
-      ctx.strokeText(n, x + 2, y);
-      ctx.fillStyle =
-        geo || services.get(n)?.size > 1 || terminals.has(n) || n === selected
-          ? ink
-          : muted;
-      ctx.fillText(n, x + 2, y);
-      const brands = stations[n].highSpeed;
+      if (geo) geoName(ctx,n,x+2,y);
+      else {
+        ctx.font=fontFor(n);
+        ctx.strokeStyle=paper;
+        ctx.lineWidth=1.5;
+        ctx.strokeText(n,x+2,y);
+        ctx.fillStyle=services.get(n)?.size>1 || terminals.has(n) || n===selected ? ink : muted;
+        ctx.fillText(n,x+2,y);
+      }
+      const brands = showLogos && stations[n].highSpeed;
       if (!brands) continue;
       let left = Math.round(x + width - brands.length * 29);
       for (const brand of brands) {
