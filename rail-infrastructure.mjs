@@ -76,3 +76,144 @@ export function railCorridors(geometry) {
     eastOfNoksapyeong:[r.noksapyeong.slice(56,60),r.jamsil.slice(2)]
   };
 }
+
+// The save joins the approach endpoints with chords. The intermediate points
+// follow the marked Suncheon–Byeollyang alignment, tied to the save endpoints.
+const suncheonSave='9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530';
+const suncheonApproaches=[
+ [[127.48622,34.935203],[127.500299,34.947348]],
+ [[127.486269,34.935183],[127.503903,34.945655]]
+];
+const suncheonTrace=[
+ [98,900],[115,850],[133,785],[149,728],[184,661],[228,605],
+ [258,549],[282,512],[308,485],[337,475],[369,477],[410,489],[445,513]
+];
+function suncheonCurve(start,end){
+ const [west,east]=suncheonApproaches[0];
+ return suncheonTrace.map(([x,y])=>{
+  const along=(x-92)/378,height=(934-y)/400;
+  const merge=along**4;
+  return [start[0]+(east[0]-west[0])*along+(end[0]-start[0]-east[0]+west[0])*merge,
+   start[1]+(east[1]-west[1])*height+(end[1]-start[1]-east[1]+west[1])*merge];
+ });
+}
+
+export function suncheonDisplayTracks(paths,sourceVersion){
+ if(sourceVersion!==suncheonSave)return paths;
+ const curves=new Map();
+ for(const [start,end] of suncheonApproaches){
+  const curve=suncheonCurve(start,end);
+  curves.set(`${start}|${end}`,curve);
+  curves.set(`${end}|${start}`,[...curve].reverse());
+ }
+ return paths.map(path=>{
+  let repaired;
+  for(let i=1;i<path.length;i++){
+   const curve=curves.get(`${path[i-1]}|${path[i]}`);
+   if(curve){repaired??=path.slice(0,i);repaired.push(...curve);}
+   repaired?.push(path[i]);
+  }
+  return repaired||path;
+ });
+}
+
+function suncheonStationApproach(latest){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const east=latest.tracks[752],west=latest.tracks[751],first=east?.[0],next=west?.[2];
+ const terminal=east?.findIndex(point=>point.join()==='127.699278,34.92906');
+ if(first?.join()!=='127.504047,34.945867'||next?.join()!=='127.499459,34.947969'||
+    west[0]?.join()!==first.join()||!(terminal>0))return null;
+ const lon=127.50224;
+ return {anchor:[lon,first[1]+(next[1]-first[1])*(lon-first[0])/(next[0]-first[0])],east:east.slice(0,terminal+1)};
+}
+
+export function suncheonNamgwangyangPath(latest){
+ const station=suncheonStationApproach(latest);
+ return station?[station.anchor,...station.east]:null;
+}
+
+export function suncheonByeollyangPath(latest){
+ const station=suncheonStationApproach(latest);
+ if(!station)return null;
+ const [start,end]=suncheonApproaches[0],track=latest.tracks[744];
+ if(track?.[7]?.join()!==start.join()||track[8]?.join()!==end.join())return null;
+ return [...track.slice(1,8),...suncheonCurve(start,end),end,station.anchor];
+}
+
+// The saved Jeolla running tracks bend through Gui before the depot spur.
+// Use the right-hand track in each direction and keep the sampled shape
+// through the gaps between the exported polylines north of Gui.
+export function jeollaGuiApproach(latest,southbound,betweenJeonjuAndUnam){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const tracks=latest.tracks;
+ const north=tracks[southbound?269:266],middle=tracks[southbound?299:332];
+ const south=tracks[southbound?764:881];
+ const running=southbound?south?.slice(46,59).reverse():south?.slice(1,14);
+ if(!running?.length||running[0].join()!==(southbound?'127.114417,35.747635':'127.114471,35.747629')||
+    !north||!middle)return null;
+ const connector=middle.filter(([,lat])=>lat>35.747635&&lat<35.781291)
+  .sort((a,b)=>b[1]-a[1]);
+ if(connector.length!==2)return null;
+ const stopOnEdge=(lon,[x1,y1],[x2,y2])=>{
+  const mercatorY=lat=>Math.asinh(Math.tan(lat*Math.PI/180));
+  const a=mercatorY(y1),b=mercatorY(y2);
+  return [lon,Math.atan(Math.sinh(a+(b-a)*(lon-x1)/(x2-x1)))*180/Math.PI];
+ };
+ const unam=stopOnEdge(127.163372,running[7],running[8]);
+ if(betweenJeonjuAndUnam){
+  const approach=southbound?north.slice(0,7):north.slice(2,8);
+  return [[127.112484,35.823549],...approach,...connector,...running.slice(0,8),unam];
+ }
+ const imsil=stopOnEdge(127.27532,running[11],running[12]);
+ return [unam,...running.slice(8,12),imsil];
+}
+
+// Maximum local displacement in metres for the large complexes investigated
+// against the save. These limits never identify a rail by platform number.
+const stationTrackLimits=Object.freeze({
+ 서울:420,수원:320,한강로:420,광주:420,목포:460,대전:410,부산:450,천안:390,구미:330,서대전:370
+});
+
+export const stationTrackLimit=(name,platformCount=0)=>stationTrackLimits[name]||(platformCount>=8?280:0);
+
+export function stationTrackProjection(origin,a,b,limit){
+ const y=lat=>Math.asinh(Math.tan(lat*Math.PI/180))*180/Math.PI;
+ const ay=y(a[1]),dy=y(b[1])-ay,dx=b[0]-a[0];
+ const length=dx**2+dy**2;
+ if(!length)return null;
+ const t=((origin[0]-a[0])*dx+(y(origin[1])-ay)*dy)/length;
+ if(t<0||t>1)return null;
+ const lon=a[0]+t*dx,lat=Math.atan(Math.sinh((ay+t*dy)*Math.PI/180))*180/Math.PI;
+ const distance=111195*Math.hypot((origin[0]-lon)*Math.cos(origin[1]*Math.PI/180),origin[1]-lat);
+ return distance<=limit?{point:[lon,lat],distance}:null;
+}
+
+export function seoulCityHighSpeedPath(latest,variant,southbound){
+ if(latest?.source?.sha256!==suncheonSave||variant.id!=='seoul-byeongmokan-city-hsr-via-hangangro-pass')return null;
+ const track=latest.tracks[southbound?3540:3541],railEnd=southbound?32:24;
+ const join=variant.geometry.findIndex(point=>point.join()==='126.885062,37.470298');
+ if(join<0||track?.[2]?.join()!==(southbound?'126.885062,37.470298':'126.885114,37.470279')||
+    track[railEnd]?.join()!==(southbound?'126.970574,37.554012':'126.970831,37.556999'))return null;
+ const raw=track.slice(2,railEnd+1).reverse();
+ if(!southbound){
+  const anchor=stationTrackProjection(variant.geometry[0],raw[0],raw[1],stationTrackLimits.서울);
+  if(anchor)raw[0]=anchor.point;
+ }
+ return [...raw,...variant.geometry.slice(join+1)];
+}
+
+// The two through tracks at Suwon are present in the save. Match direction
+// using the recorded 2/3 pair while keeping the local tie-ins estimated.
+export function suwonThroughTrack(latest,platform,southbound){
+ if(latest?.source?.sha256!==suncheonSave||String(platform)!==(southbound?'2':'3'))return null;
+ const raw=latest.tracks[southbound?1531:12];
+ if(raw?.[southbound?58:23]?.join()!==(southbound?'127.000019,37.265632':'127.000313,37.265744'))return null;
+ const lane=southbound?raw.slice(54,62).reverse():raw.slice(19,26);
+ const points=lane.filter((p,i)=>!i||p.join()!==lane[i-1].join());
+ const i=points.findIndex((p,i)=>i&&Math.max(p[1],points[i-1][1])>=37.266938&&
+  Math.min(p[1],points[i-1][1])<=37.266938);
+ if(i<1)return null;
+ const anchor=stationTrackProjection([127.000173,37.266938],points[i-1],points[i],stationTrackLimit('수원'));
+ if(!anchor)return null;
+ return {points:[...points.slice(0,i),anchor.point,...points.slice(i)],stop:i};
+}

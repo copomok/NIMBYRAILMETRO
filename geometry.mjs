@@ -516,7 +516,8 @@ function transferAnchors(edges, platforms) {
       const at=end ? last : 0;
       const gap=gaps.find(([a,b])=>end ? b===last : a===0);
       const i=gap ? gap[end ? 0 : 1] : at;
-      const [x,y]=points[i].map((v,k)=>v-points[at][k]);
+      const anchor=edge.stationTrackAnchors?.[end]||points[i];
+      const [x,y]=anchor.map((v,k)=>v-points[at][k]);
       const group=groups.find(g=>g.lines.has(edge.names[0]));
       const side=Math.cos(railDirection(edge,!!end)-group.angle)<0 ? 0 : 1;
       group.samples ??= new Map();

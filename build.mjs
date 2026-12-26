@@ -182,7 +182,7 @@ const modulePath=resolve(process.env.RAILRINK_ROOT || "../Railrink","js/rail-inf
 const snapshot=resolve("rail-infrastructure.mjs");
 if (process.env.RAILRINK_ROOT && !fs.existsSync(modulePath)) throw Error("Railrink 모듈 없음");
 if (fs.existsSync(modulePath)) fs.copyFileSync(modulePath,snapshot);
-const {railLayers,railCorridors}=await import(snapshot);
+const {railLayers,railCorridors,stationTrackLimit,stationTrackProjection}=await import(snapshot);
 const raw=latestMap.tracks.filter(p=>Array.isArray(p)&&p.length>1);
 const {routingGeometry,renderGeometry:geometry}=railLayers(raw,mainline);
 const grid = diagram(lines);
@@ -192,6 +192,20 @@ const { layout, rivers, scenery: landscape } = guideLayers(
 const mapSource = latestMap.source.sha256;
 const shapes = metroShapes(routingGeometry, stations, verified);
 const traces = metroTraces(routingGeometry, stations, lines, verified, shapes, railCorridors(raw));
+for(const edge of traces){
+  if(!edge.matched)continue;
+  const last=edge.points.length-1;
+  const anchors=[edge.a,edge.b].map((name,end)=>{
+    const station=stations[name],limit=stationTrackLimit(name,Object.keys(station?.metroGuide||{}).length);
+    if(!limit)return null;
+    const gap=edge.gaps.find(([a,b])=>end?b===last:a===0);
+    if(!gap)return null;
+    const entry=gap[end?0:1],adjacent=entry+(end?-1:1);
+    if(!edge.points[adjacent])return null;
+    return stationTrackProjection(edge.points[end?last:0],edge.points[entry],edge.points[adjacent],limit)?.point??null;
+  });
+  if(anchors.some(Boolean))edge.stationTrackAnchors=anchors;
+}
 fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, traces }));
 const version = execFileSync(
   "git",

@@ -1197,3 +1197,19 @@ test("신부 진입선, 노량진 분기와 용산 곡선을 계통별로 선택
     assert.ok(path.every(([x,y])=>x<126.98||x>127.0||y<37.545));
   }
 });
+
+test("대형역 승강장 표시는 메트로 시간표의 방면과 저장본 접근선을 함께 사용",()=>{
+  const names=new Set();
+  for(const edge of tracks.traces)for(const [end,anchor] of (edge.stationTrackAnchors||[]).entries()){
+    if(!anchor)continue;
+    const station=end?edge.b:edge.a;
+    const gap=edge.gaps.find(([a,b])=>end?b===edge.points.length-1:a===0);
+    assert.ok(edge.matched&&gap);
+    assert.ok(anchor.every(Number.isFinite));
+    const guide=data.stations[station].metroGuide;
+    assert.ok(Object.keys(guide).length,station);
+    names.add(station);
+  }
+  for(const name of ["수원","한강로","광주","대전","부산","천안","구미"])
+    assert.ok(names.has(name),name);
+});
