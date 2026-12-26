@@ -1321,6 +1321,22 @@ function paintNetwork(ctx, project, w, h, z, accepts = () => true) {
 // 확대 지도는 선택한 노선의 승강장 중심에 안내 표지를 둔다.
 function platformLabel(ctx,station,bars,preferred) {
   const line=bars.has(preferred) ? preferred : bars.keys().next().value;
+  if (station==="천안") {
+    ctx.save();
+    ctx.font="bold 12px system-ui";
+    ctx.strokeStyle="white";
+    ctx.lineWidth=4;
+    ctx.fillStyle="#17283a";
+    for (const [key,bar] of bars) if (bar.line==="경부선") {
+      const east=key==="경부선|남천안";
+      const text=east ? "조치원 방면" : "쌍용 방면";
+      ctx.textAlign=east ? "left" : "right";
+      const x=bar.x+(east ? 8 : -8);
+      ctx.strokeText(text,x,bar.y-24);
+      ctx.fillText(text,x,bar.y-24);
+    }
+    ctx.restore();
+  }
   if (station==="회덕") {
     ctx.save();
     ctx.font="bold 12px system-ui";
@@ -1878,7 +1894,8 @@ window.addEventListener("online", () => {
 });
 let tracks, loadingTracks, platformGroups=new Map();
 function stationShift(station,line,z,accepts=()=>true) {
-  const key=station==="회덕" && line==="충청선" && selectedPlatform==="충청선|서대전" ? "회덕|서대전" : station;
+  const [route,via]=selectedPlatform.split("|");
+  const key=via && route===line && platformGroups.has(station+"|"+via) ? station+"|"+via : station;
   const group=platformGroups.get(key)?.find(g=>g.names.has(line));
   return z>=22000 && group && accepts(line) ? platformOffset(group,line,z,accepts) : {dx:0,dy:0};
 }

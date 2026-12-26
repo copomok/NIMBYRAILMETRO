@@ -1134,3 +1134,21 @@ test("성주 하빈은 북쪽 연결곡선을 거치고 모든 방향별 선형�
     assert.ok(e.points.some(([x])=>x===tip));
   }
 });
+
+test("천안 경부선 조치원 계통은 쌍용 방면과 분리된 동쪽 끝선에서 출발한다",()=>{
+  const rows=tracks.traces.filter(e=>e.b==="천안").map(e=>({...e,points:e.points.map(mercator)}));
+  stationApproaches(rows);
+  for (const z of [22000,93000,180000]) {
+    const center=a=>{
+      const edge=rows.find(e=>e.a===a);
+      const path=edge.rawPoints.map(p=>p.map(v=>v*z));
+      const {lane,bars}=platformLane(edge,"경부선",path,path,z,()=>true);
+      assert.deepEqual(lane.at(-1),[bars[1].x,bars[1].y]);
+      return bars[1];
+    };
+    const east=center("남천안"), west=center("쌍용");
+    assert.equal(west.x,center("신부").x);
+    assert.ok(east.x-west.x>(east.width+west.width)/2);
+    assert.ok(east.x/z>127.14715);
+  }
+});

@@ -322,6 +322,7 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
     result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
   }
   const aligned=alignTracks(result,lines,xy,nearby,verified);
+  cheonanBranch(aligned,geometry);
   chungcheongJunction(aligned,geometry);
   seongjuJunction(aligned,geometry);
   directionalRails(aligned,nearby);
@@ -409,6 +410,24 @@ function alignTracks(edges,lines,xy,nearby,verified) {
   }
   return [...output.values()];
 
+}
+
+// 천안에서 시종착하는 조치원 계통은 쌍용 방면 통과선과 별도의 동쪽 끝선을 쓴다.
+function cheonanBranch(edges,geometry) {
+  const edge=edges.find(e=>e.a==="남천안" && e.b==="천안" && e.names.includes("경부선"));
+  if (!edge) return;
+  const rail=geometry.find(g=>g.length>1 && dist(g[0],[127.146385,36.806714])<1 &&
+    dist(g[1],[127.147706,36.812183])<1);
+  const i=edge.points.findIndex(p=>dist(p,[127.14599,36.805467])<1);
+  if (!rail || i<0) throw Error("천안 동쪽 끝선 접속점 재확인 필요");
+  const station=edge.points.at(-1), v=vector(rail[0],rail[1]);
+  const foot=blend(rail[0],rail[1],dot(vector(rail[0],station),v)/dot(v,v));
+  const points=[...edge.points.slice(0,i+1),rail[0],foot];
+  const last=points.length-1;
+  points.push(...bridge(foot,station,rail[0],null));
+  const gaps=edge.gaps.filter(([,b])=>b<=i);
+  gaps.push([last,points.length-1]);
+  Object.assign(edge,{via:"남천안",points,gaps});
 }
 
 // 충청선 삼각선과 회덕 분기. 배열 번호 대신 원본 선로의 양 끝 좌표를 검증한다.
