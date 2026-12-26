@@ -1923,7 +1923,10 @@ function loadTracks() {
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
-      for (const edge of payload.traces) edge.points=edge.points.map(mercator);
+      for (const edge of payload.traces) {
+        edge.points=edge.points.map(mercator);
+        if(edge.stationTrackAnchors)edge.stationTrackAnchors=edge.stationTrackAnchors.map(p=>p&&mercator(p));
+      }
       platformGroups=stationApproaches(payload.traces,stations);
       indexSharedRails(payload.traces);
       for (const edge of payload.traces) {
