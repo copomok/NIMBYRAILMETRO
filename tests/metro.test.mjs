@@ -1152,3 +1152,48 @@ test("천안 경부선 조치원 계통은 쌍용 방면과 분리된 동쪽 끝
     assert.ok(east.x/z>127.14715);
   }
 });
+
+import {sharedPlatforms,platformOffset} from "../geometry.mjs";
+test("공용 홈은 같은 축에서 앞뒤로 분할하고 오류·개봉의 별도 홈은 유지",()=>{
+  const edges=tracks.traces.map(e=>({...e,points:e.points.map(mercator)}));
+  const groups=stationApproaches(edges,data.stations);
+  const shared=sharedPlatforms(data.stations,edges);
+  for (const n of "안산 선부 단원 성포 남고잔 감골 본오 팔곡 반월".split(" "))
+    assert.ok(shared.get(n).some(p=>p.includes("안산성남선")&&p.includes("안산안양선")),n);
+  for (const n of ["오류","개봉","대야미"]) assert.ok(!shared.has(n));
+  for (const [n,pools] of shared) for (const pool of pools) {
+    const group=groups.get(n).find(g=>pool.every(name=>g.names.has(name)));
+    assert.ok(group,n);
+    for (const z of [22000,93000,370000]) {
+      const slots=pool.map(name=>platformOffset(group,name,z,()=>true)).sort((a,b)=>a.offset-b.offset);
+      const u=Math.cos(group.angle),v=Math.sin(group.angle);
+      for (let i=1;i<slots.length;i++) {
+        const a=slots[i-1], b=slots[i], x=b.dx-a.dx,y=b.dy-a.dy;
+        assert.ok(Math.abs(x*v-y*u)<1e-6,n);
+        assert.ok(Math.abs(x*u+y*v-2*a.half/pool.length)<1e-6,n);
+      }
+      assert.equal(platformOffset(group,pool[0],z,name=>name===pool[0]).parts,1);
+    }
+  }
+});
+
+test("신부 진입선, 노량진 분기와 용산 곡선을 계통별로 선택한다",()=>{
+  const route=(a,b,line)=>tracks.traces.find(e=>e.a===a&&e.b===b&&e.names.includes(line)).points;
+  const has=(path,x,y)=>path.some(([u,v])=>x===u&&y===v);
+  const sinbu=route("신부","천안","경부선"),west=route("쌍용","천안","경부선");
+  assert.deepEqual(sinbu.at(-9),west.at(-9));
+  const local=route("노량진","영등포중앙","신강서선");
+  const b=route("구로","서울","GTX-B"), c=route("남목동","서울","GTX-C");
+  assert.ok(has(b,126.941596,37.514736));
+  assert.ok(has(b,126.91852,37.514365)&&has(local,126.91852,37.514365));
+  assert.ok(!has(c,126.941596,37.514736));
+  for (const line of ["경부선","구인선"]) {
+    const trunk=route("노량진","영등포중앙",line);
+    assert.notEqual(trunk,local);
+    assert.ok(has(trunk,126.916848,37.517061)&&has(c,126.916848,37.517061));
+  }
+  for (const path of [route("녹사평","서울","경의중앙선"),route("서울","잠실","GTX-A")]) {
+    assert.ok(has(path,126.97351,37.537432)&&has(path,126.979608,37.535061));
+    assert.ok(path.every(([x,y])=>x<126.98||x>127.0||y<37.545));
+  }
+});

@@ -237,7 +237,7 @@ function partialConnection(start,end,nearby,excluded) {
   return result;
 }
 
-export function metroTraces(geometry, stations, lines, verified, shapes) {
+export function metroTraces(geometry, stations, lines, verified, shapes, rails) {
   const nearby = trackGraph(geometry, stations), result = [];
   const xy = n => stations[n].game?.xy ?? stations[n].xy;
   let expanded;
@@ -322,9 +322,8 @@ export function metroTraces(geometry, stations, lines, verified, shapes) {
     result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
   }
   const aligned=alignTracks(result,lines,xy,nearby,verified);
-  cheonanBranch(aligned,geometry);
-  chungcheongJunction(aligned,geometry);
-  seongjuJunction(aligned,geometry);
+  if (rails) applyCorridors(aligned,rails);
+
   directionalRails(aligned,nearby);
   return aligned;
 }
@@ -412,35 +411,58 @@ function alignTracks(edges,lines,xy,nearby,verified) {
 
 }
 
-// 천안에서 시종착하는 조치원 계통은 쌍용 방면 통과선과 별도의 동쪽 끝선을 쓴다.
-function cheonanBranch(edges,geometry) {
-  const edge=edges.find(e=>e.a==="남천안" && e.b==="천안" && e.names.includes("경부선"));
-  if (!edge) return;
-  const rail=geometry.find(g=>g.length>1 && dist(g[0],[127.146385,36.806714])<1 &&
-    dist(g[1],[127.147706,36.812183])<1);
-  const i=edge.points.findIndex(p=>dist(p,[127.14599,36.805467])<1);
-  if (!rail || i<0) throw Error("천안 동쪽 끝선 접속점 재확인 필요");
-  const station=edge.points.at(-1), v=vector(rail[0],rail[1]);
-  const foot=blend(rail[0],rail[1],dot(vector(rail[0],station),v)/dot(v,v));
-  const points=[...edge.points.slice(0,i+1),rail[0],foot];
-  const last=points.length-1;
-  points.push(...bridge(foot,station,rail[0],null));
-  const gaps=edge.gaps.filter(([,b])=>b<=i);
-  gaps.push([last,points.length-1]);
-  Object.assign(edge,{via:"남천안",points,gaps});
+// 선로와 접속부는 Railrink에서 공급한다. 여기서는 정차 계통별로 통과선을 선택한다.
+function applyCorridors(edges,r) {
+  chungcheongJunction(edges,r.hoedeok);
+  seongjuJunction(edges,r.seongju);
+  const find=(a,b,line)=> {
+    const e=edges.find(e=>e.a===a && e.b===b && e.names.includes(line));
+    if (!e) throw Error("운행 계통 확인 필요 "+[a,b,line]);
+    return e;
+  };
+  const project=(p,a,b)=>{
+    const v=vector(a,b);
+    return blend(a,b,Math.max(0,Math.min(1,dot(vector(a,p),v)/dot(v,v))));
+  };
+  const east=find("남천안","천안","경부선");
+  const i=east.points.findIndex(p=>dist(p,[127.14599,36.805467])<1);
+  if (i<0) throw Error("천안 동쪽 끝선 접속점 재확인 필요");
+  const [a,b]=r.cheonanEast;
+  const station=east.points.at(-1),foot=project(station,a,b);
+  east.points=[...east.points.slice(0,i+1),a,foot,...bridge(foot,station,a,null)];
+  east.gaps=east.gaps.filter(([,end])=>end<=i);
+  east.gaps.push([i+2,east.points.length-1]);
+  east.via="남천안";
+  const sinbu=find("신부","천안","경부선");
+  const west=find("쌍용","천안","경부선");
+  const stop=project(sinbu.points.at(-1),...r.sinbu.slice(-2));
+  Object.assign(sinbu,assemble(sinbu,[[sinbu.points[8],...r.sinbu.slice(0,-1),stop]]));
+  Object.assign(west,assemble(west,[[...west.points.slice(8,16),...r.ssangyong.slice(0,-1),stop]]));
+
+  const line=find("노량진","영등포중앙","경부선");
+  const main=line.names.filter(n=>n!=="신강서선");
+  line.names=["신강서선"];
+  edges.push({...assemble(line,[[...r.yeongdeungpo].reverse()]),names:main});
+  const north=[...r.noryangjinNorth,line.points[8]];
+  const gtxB=find("구로","서울","GTX-B");
+  Object.assign(gtxB,assemble(gtxB,[[gtxB.points[8],...r.guro,...north],...r.hangangLink]));
+  const gtxC=find("남목동","서울","GTX-C");
+  Object.assign(gtxC,assemble(gtxC,r.mokdong));
+  const gyeongui=find("녹사평","서울","경의중앙선");
+  const nok=project(gyeongui.points[0],r.seoulSouth[1].at(-1),r.eastOfNoksapyeong[0][0]);
+  const approach=[r.seoulSouth[0],[...r.seoulSouth[1],nok]];
+  Object.assign(gyeongui,assemble(gyeongui,approach.map(p=>[...p].reverse()).reverse()));
+  const gtxA=find("서울","잠실","GTX-A");
+  Object.assign(gtxA,assemble(gtxA,[approach[0],[...approach[1],...r.eastOfNoksapyeong.flat()]]));
 }
 
 // 충청선 삼각선과 회덕 분기. 배열 번호 대신 원본 선로의 양 끝 좌표를 검증한다.
-function chungcheongJunction(edges,geometry) {
+function chungcheongJunction(edges,rails) {
   const find=(a,b)=>edges.find(e=>e.a===a && e.b===b && e.names.includes("충청선"));
   const east=find("대전","회덕"),west=find("서대전","회덕");
   const cross=find("대전","서대전"),north=find("신탄진","회덕");
   if (!east || !west || !north || !cross) return;
-  const raw=(a,b)=>geometry.find(g=>dist(g[0],a)<1 && dist(g.at(-1),b)<1);
-  const link=raw([127.428299,36.342023],[127.400250,36.334501]);
-  const fork=raw([127.420752,36.369497],[127.424627,36.379336]);
-  const trunk=geometry.find(g=>fork && dist(g[0],fork[0])<1 && g.some(p=>dist(p,[127.419033,36.364308])<1));
-  if (!link || !fork || !trunk) throw Error("충청선 분기 선로 원본 재확인 필요");
+  const {link,fork,trunk}=rails;
   function section(edge,point) {
     const i=edge.points.findIndex(p=>dist(p,point)<1);
     if (i<0) throw Error("충청선 접속점 재확인 필요 "+edge.a);
@@ -555,27 +577,17 @@ function assemble(edge,parts) {
   return {...edge,points,gaps,matched:true};
 }
 
-function seongjuJunction(edges,geometry) {
+function seongjuJunction(edges,rails) {
   const i=edges.findIndex(e=>e.a==="성주" && e.b==="하빈" && e.names.includes("고령하양선"));
   if (i<0) return;
   const edge=edges[i];
-  const locate=(x,y)=>geometry.find(g=>g.some(p=>dist(p,[x,y])<.15));
-  const south=locate(128.287814,35.929904), north=locate(128.287777,35.929937);
-  const turnout=locate(128.357024,35.970979);
-  const inner=locate(128.35164,35.967637), outer=locate(128.358732,35.974197);
-  const east=locate(128.404349,35.907027), west=locate(128.392409,35.949193);
-  if (![south,north,turnout,inner,outer,east,west].every(Boolean))
-    throw Error("성주 하빈 분기 원본 확인 필요");
+  const {south,north,turnout,inner,outer,east,west,approach,eastAt,westAt}=rails;
   function foot(q,a,b) {
     const v=vector(a,b);
     return blend(a,b,Math.max(0,Math.min(1,dot(vector(a,q),v)/dot(v,v))));
   }
   // 동쪽 본선은 접속점의 수선 발에서 이어 붙여 수 km의 원본이 보완선으로 바뀌지 않게 한다.
   const start=edge.points[0];
-  const approach=geometry.find(g=>g.some(p=>dist(p,south[0])<.15) && g.some(p=>dist(p,[128.254263,35.913961])<.15));
-  const eastAt=east.findIndex(p=>dist(p,[128.392464,35.949202])<.15);
-  const westAt=west.findIndex(p=>dist(p,[128.392409,35.949193])<.15);
-  if (!approach || eastAt<0 || westAt<1) throw Error("성주 분기 접근선 확인 필요");
   const toHabin=assemble(edge,[
     [foot(start,approach[2],south[0]),...south.slice(0,6),foot(inner.at(-1),turnout[1],turnout[2])],
     inner.slice(1,-1).reverse(),[foot(inner[0],west[westAt],west[westAt-1]),west[westAt-1]]

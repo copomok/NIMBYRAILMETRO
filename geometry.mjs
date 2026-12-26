@@ -543,21 +543,65 @@ function resolveAnchors(group) {
   delete group.samples;
 }
 
+// 같은 방향으로 이어지는 노선 중 실제 배정 승강장 집합이 일치하는 경우만 묶는다.
+export function sharedPlatforms(stations,edges) {
+  const result=new Map();
+  const neighbors=new Map();
+  for (const e of edges) for (const [n,m] of [[e.a,e.b],[e.b,e.a]]) {
+    if (!neighbors.has(n)) neighbors.set(n,new Map());
+    const map=neighbors.get(n);
+    if (!map.has(m)) map.set(m,new Set());
+    for (const line of e.names) map.get(m).add(line);
+  }
+  for (const [station,adj] of neighbors) {
+    const guide=Object.entries(stations[station]?.metroGuide||{});
+    const keys=new Map();
+    for (const lines of adj.values()) for (const line of lines) {
+      if (lines.size<2) continue;
+      const ids=guide.filter(([,rows])=>rows.some(r=>r.line===line)).map(([id])=>id);
+      if (!ids.length) continue;
+      // 선부는 안산–반월 공용 구간으로 표시하도록 지정된 예외다.
+      const key=station==="선부" && ["안산성남선","안산안양선"].includes(line)
+        ? "안산공용" : ids.join(",");
+      if (!keys.has(key)) keys.set(key,new Set());
+      keys.get(key).add(line);
+    }
+    const pools=[];
+    for (const set of keys.values()) {
+      const names=[...set];
+      if (names.length>1 && [...adj.values()].some(lines=>names.every(n=>lines.has(n))))
+        pools.push(names);
+    }
+    if (pools.length) result.set(station,pools);
+  }
+  return result;
+}
+
 export function platformOffset(group,line,z,accepts) {
   const names=[...group.names].filter(accepts);
-  const width=names.length>1 ? (z<45000 ? 7 : 9) : (z<45000 ? 9 : 12);
+  const slots=[];
+  for (const name of names) {
+    if (slots.some(slot=>slot.includes(name))) continue;
+    const pool=group.shared?.find(p=>p.includes(name));
+    slots.push(pool ? names.filter(n=>pool.includes(n)) : [name]);
+  }
+  const slot=slots.find(pool=>pool.includes(line));
+  const width=slots.length>1 ? (z<45000 ? 7 : 9) : (z<45000 ? 9 : 12);
   const u=Math.cos(group.angle),v=Math.sin(group.angle);
-  const along=(group.centers.get(line)?.along || 0)*z;
-  // 같은 축에서도 실제 선로 사이 간격이 충분하면 그대로 유지한다.
-  const positions=names.map(n=>(group.centers.get(n)?.across || 0)*z);
+  const mean=(pool,axis)=>pool.reduce((a,n)=>a+(group.centers.get(n)?.[axis]||0),0)*z/pool.length;
+  const half=Math.min(104,z*.00064,z*group.limit);
+  const offset=(slot.indexOf(line)-(slot.length-1)/2)*2*half/slot.length;
+  const along=mean(slot,"along")+offset;
+  const positions=slots.map(pool=>mean(pool,"across"));
   const middle=positions.reduce((a,b)=>a+b,0)/positions.length;
   for (let i=1;i<positions.length;i++)
     positions[i]=Math.max(positions[i],positions[i-1]+(width+5)*Math.min(1,z/22000));
-  const across=positions[names.indexOf(line)]+middle-positions.reduce((a,b)=>a+b,0)/positions.length;
-  return {dx:along*u-across*v,dy:along*v+across*u,width};
+  const across=positions[slots.indexOf(slot)]+middle-positions.reduce((a,b)=>a+b,0)/positions.length;
+  return {dx:along*u-across*v,dy:along*v+across*u,width,parts:slot.length,offset,half};
 }
 
-export function stationApproaches(edges) {
+export function stationApproaches(edges,stations={}) {
+  const shared=sharedPlatforms(stations,edges);
   const platforms = platformGroups(edges);
   transferAnchors(edges,platforms);
   for (const edge of edges) {
@@ -623,7 +667,8 @@ export function stationApproaches(edges) {
       }
     }
   }
-  for (const groups of platforms.values()) for (const group of groups) {
+  for (const [station,groups] of platforms) for (const group of groups) {
+    group.shared=shared.get(station);
     const mean=name=>{
       const values=group.exits.get(name);
       return Math.round(20*values.reduce((a,b)=>a+b,0)/values.length);
@@ -641,12 +686,12 @@ export function stationApproaches(edges) {
 // 화면 좌표로 승강장과 본선을 하나의 연속 경로로 만든다.
 export function platformLane(edge, line, path, lane, z, accepts) {
   const bars=edge.ends.map(({group,side},index)=>{
-    const {dx,dy,width}=platformOffset(group,line,z,accepts);
+    const {dx,dy,width,parts,offset,half:extent}=platformOffset(group,line,z,accepts);
     const u=Math.cos(group.angle),v=Math.sin(group.angle);
     const [x,y]=path[index ? path.length-1 : 0];
-    const half=Math.min(104,z*.00064,z*group.limit);
-    const bend=(group.bend || 0)*half;
-    return {x:x+dx,y:y+dy,u:u*side,v:v*side,half,width,bx:-v*bend,by:u*bend};
+    const half=extent-offset*side;
+    const bend=parts>1 ? 0 : (group.bend || 0)*half;
+    return {x:x+dx,y:y+dy,u:u*side,v:v*side,half,parts,displayHalf:extent/parts,width,bx:-v*bend,by:u*bend};
   });
   // 승강장이 원본 선로 위에 있으면 역 대표점까지의 가상 연결 거리를 제거한다.
   const lengths=[0];

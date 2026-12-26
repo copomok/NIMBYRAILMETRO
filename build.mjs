@@ -174,32 +174,24 @@ for (const [n, s] of Object.entries(stations)) {
 const districts = JSON.parse(fs.readFileSync("districts.json", "utf8"));
 for (const s of Object.values(stations))
   s.address = districts[(s.game?.xy ?? s.xy)?.join(",")];
-// Railrink buildRailNetwork의 geometry는 같은 저장본의 원시 경로만 포함한다.
-// 간선 전용 보정선(renderGeometry)과 근접 연결은 넣지 않는다.
-const latestMap = context.NIMBI_LATEST_MAP;
-const railPath = resolve(
-  process.env.RAILRINK_ROOT || "../Railrink",
-  "js/rail-map.js",
-);
-const raw = latestMap.tracks.filter(
-  (path) => Array.isArray(path) && path.length > 1,
-);
-let geometry = raw;
-if (fs.existsSync(railPath)) {
-  const { buildRailNetwork } = await import(railPath);
-  geometry = buildRailNetwork({ data: { latestMap }, trains: [] }).geometry;
-  if (JSON.stringify(raw) !== JSON.stringify(geometry))
-    throw Error("Railrink 원시 선로 검증 실패");
-  console.log("Railrink", geometry.length);
-} else if (process.env.RAILRINK_ROOT)
-  throw Error("Railrink 모듈을 찾지 못했습니다");
+// Railrink가 관리하는 선로망. 단독 빌드에는 같은 모듈의 동기화된 사본을 쓴다.
+const latestMap=context.NIMBI_LATEST_MAP, mainline=context.NIMBI_MAINLINE_MAP;
+if (!mainline || mainline.source.sourceVersion!==latestMap.source.sha256)
+  throw Error("선로 저장본 버전 불일치");
+const modulePath=resolve(process.env.RAILRINK_ROOT || "../Railrink","js/rail-infrastructure.js");
+const snapshot=resolve("rail-infrastructure.mjs");
+if (process.env.RAILRINK_ROOT && !fs.existsSync(modulePath)) throw Error("Railrink 모듈 없음");
+if (fs.existsSync(modulePath)) fs.copyFileSync(modulePath,snapshot);
+const {railLayers,railCorridors}=await import(snapshot);
+const raw=latestMap.tracks.filter(p=>Array.isArray(p)&&p.length>1);
+const {routingGeometry,renderGeometry:geometry}=railLayers(raw,mainline);
 const grid = diagram(lines);
 const { layout, rivers, scenery: landscape } = guideLayers(
   grid, diagramRivers(grid), scenery(grid, stations, lines),
 );
 const mapSource = latestMap.source.sha256;
-const shapes = metroShapes(geometry, stations, verified);
-const traces = metroTraces(geometry, stations, lines, verified, shapes);
+const shapes = metroShapes(routingGeometry, stations, verified);
+const traces = metroTraces(routingGeometry, stations, lines, verified, shapes, railCorridors(raw));
 fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, traces }));
 const version = execFileSync(
   "git",

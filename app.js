@@ -1224,7 +1224,7 @@ function sheetContent(n, name) {
 // 노선도와 역 상세는 동일한 전철 구간을 사용하고, 화면과 겹치는 경로만 그린다.
 function drawPlatforms(ctx,platforms) {
   ctx.lineCap="butt";
-  for (const group of platforms.values()) for (const {x,y,u,v,half,width,color,bx,by} of group.values()) {
+  for (const group of platforms.values()) for (const {x,y,u,v,displayHalf:half,width,color,bx,by} of group.values()) {
     ctx.beginPath();
     ctx.moveTo(x-u*half+bx,y-v*half+by);
     ctx.quadraticCurveTo(x-bx,y-by,x+u*half+bx,y+v*half+by);
@@ -1351,24 +1351,41 @@ function platformLabel(ctx,station,bars,preferred) {
     }
     ctx.restore();
   }
-  const {x,y,color}=bars.get(line);
-  const sign=lineAbbreviation(bars.get(line).line);
+  // 긴 공용 승강장의 각 색상에 노선 심볼을 붙인다. 역명은 한 번만 쓴다.
+  const occupied=[];
+  for (const [id,bar] of new Map([[line,bars.get(line)],...bars])) {
+    if (id!==line && bar.parts<2) continue;
+    const {x,y,color}=bar;
+    const sign=lineAbbreviation(bar.line);
+    ctx.save();
+    ctx.font="bold 12px system-ui";
+    const w=Math.max(22,Math.ceil(ctx.measureText(sign).width)+12);
+    const box=[x-w/2,x+w/2,y];
+    if (occupied.some(([a,b,c])=>box[0]<b+3 && box[1]>a-3 && Math.abs(y-c)<36)) {
+      ctx.restore();
+      continue;
+    }
+    occupied.push(box);
+    ctx.translate(x,y);
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.beginPath();
+    ctx.roundRect(-w/2,-11,w,22,11);
+    ctx.fillStyle="#fff";
+    ctx.fill();
+    ctx.strokeStyle=color;
+    ctx.lineWidth=2;
+    ctx.stroke();
+    ctx.fillStyle=contrast(color)==="white" ? color : "#182131";
+    ctx.fillText(sign,0,0);
+    ctx.restore();
+  }
+  const {x,y}=bars.get(line);
   const title=station.endsWith("역") ? station : station+"역";
   ctx.save();
   ctx.translate(x,y);
   ctx.textAlign="center";
   ctx.textBaseline="middle";
-  ctx.font="bold 12px system-ui";
-  const w=Math.max(22,Math.ceil(ctx.measureText(sign).width)+12);
-  ctx.beginPath();
-  ctx.roundRect(-w/2,-11,w,22,11);
-  ctx.fillStyle="#fff";
-  ctx.fill();
-  ctx.strokeStyle=color;
-  ctx.lineWidth=2;
-  ctx.stroke();
-  ctx.fillStyle=contrast(color)==="white" ? color : "#182131";
-  ctx.fillText(sign,0,0);
   ctx.font="bold 13px system-ui";
   ctx.lineJoin="round";
   ctx.strokeStyle="#fff";
@@ -1907,7 +1924,7 @@ function loadTracks() {
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
       for (const edge of payload.traces) edge.points=edge.points.map(mercator);
-      platformGroups=stationApproaches(payload.traces);
+      platformGroups=stationApproaches(payload.traces,stations);
       indexSharedRails(payload.traces);
       for (const edge of payload.traces) {
         const points = edge.points;
@@ -3132,7 +3149,7 @@ function setupMap() {
       pickedTrip = "";
       return render();
     }
-    const barDistance=({x,y,u,v,half,width,bx,by})=>{
+    const barDistance=({x,y,u,v,displayHalf:half,width,bx,by})=>{
       const dx=e.offsetX-x,dy=e.offsetY-y;
       const t=Math.max(-half,Math.min(half,dx*u+dy*v));
       return Math.max(0,Math.hypot(dx-t*u-bx*(t/half)**2,dy-t*v-by*(t/half)**2)-width/2);
