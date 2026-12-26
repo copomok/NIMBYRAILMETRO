@@ -2653,6 +2653,8 @@ function setupMap() {
       }
     }
     for (const [x, y, width, n] of labels) {
+      // 승강장 역명은 이미 그렸으므로 터치 판정에만 사용한다.
+      if (network?.platforms.has(n)) continue;
       if (geo) geoName(ctx,n,x+2,y);
       else {
         ctx.font=fontFor(n);
