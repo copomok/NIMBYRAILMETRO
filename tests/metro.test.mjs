@@ -1388,3 +1388,18 @@ test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보�
   assert.equal(approx.find(e=>e.a==="성도아파트").verified,0);
   assert.equal(approx.find(e=>e.a==="국사봉").approximation.kind,"endpoint-interpolation");
 });
+
+test("지리 지도 배경은 보간 구간을 선로로 그리지 않는다",()=>{
+  const key=(a,b)=>[a.join(","),b.join(",")].sort().join("|");
+  const allowed=new Set();
+  for(const trace of tracks.traces){
+    if(!trace.matched)continue;
+    for(let i=1;i<trace.points.length;i++){
+      if((trace.gaps||[]).some(([a,b])=>a<i&&i<=b))continue;
+      if(trace.points[i-1].join()!==trace.points[i].join())allowed.add(key(trace.points[i-1],trace.points[i]));
+    }
+  }
+  const visible=new Set(tracks.displayGeometry.flatMap(path=>path.slice(1).map((b,i)=>key(path[i],b))));
+  assert.ok(visible.size>1000);
+  assert.deepEqual(visible,allowed);
+});

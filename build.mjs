@@ -207,9 +207,16 @@ for(const edge of traces){
   if(anchors.some(Boolean))edge.stationTrackAnchors=anchors;
 }
 const display = createRailDisplayLayer({mergeParallel:false});
-for(const edge of traces)display.add(edge.points,{
-  family:[edge.a,edge.b].sort().join("|"),estimated:!edge.matched||Boolean(edge.gaps?.length),
-});
+for(const edge of traces){
+  if(!edge.matched)continue;
+  const family=[edge.a,edge.b].sort().join("|");
+  let start=0;
+  for(const [left,right] of edge.gaps||[]){
+    display.add(edge.points.slice(start,left+1),{family});
+    start=right;
+  }
+  display.add(edge.points.slice(start),{family});
+}
 const displayGeometry=railDisplayStroke(display.paths);
 fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, traces, displayGeometry }));
 const version = execFileSync(
