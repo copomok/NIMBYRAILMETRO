@@ -1648,11 +1648,7 @@ function mapTrainPanel(t) {
       <div class="trainProgress" aria-live="polite"></div>
       <div class="trainWindow"><div class="trainSegment">
         <div class="trainPin"><small>${t.svc+1}편성</small>
-          <svg viewBox="0 0 54 24" width="49" height="22" aria-hidden="true">
-            <path fill="var(--rail)" d="M8 2h25q6 0 10 5l9 10q2 5-5 5H7q-4 0-4-4V7q0-5 5-5Z"/>
-            <path fill="#f5f8ff" d="M7 4h26q5 0 8 4l7 8H5V7q0-3 2-3Z"/>
-            <path fill="#1c2b43" d="M31 6h4q3 0 6 4l3 4H31zM8 7h8v6H8zm11 0h8v6h-8z"/>
-          </svg>
+          ${trainDrawing()}
         </div>
         <div class="trainEnds"><span></span><span></span></div>
       </div></div>
@@ -3773,128 +3769,100 @@ function trainPage() {
     `<div class=tripStops style="--rail:${lines[t.line].color}">${t.s.map((s, i) => btn("<span>" + esc(s.n) + "</span><i></i><time>" + clock(i === t.s.length - 1 ? s.a : s.d) + (i === t.s.length - 1 ? " 도착" : "") + "</time>", () => openStation(s.n), i === boarding ? "upcoming" : i === p?.i ? "on" : "")).join("")}</div>`
   );
 }
+function trainDrawing() {
+  return `<svg viewBox="0 0 54 24" width="49" height="22" aria-hidden="true">
+            <path fill="var(--rail)" d="M8 2h25q6 0 10 5l9 10q2 5-5 5H7q-4 0-4-4V7q0-5 5-5Z"/>
+            <path fill="#f5f8ff" d="M7 4h26q5 0 8 4l7 8H5V7q0-3 2-3Z"/>
+            <path fill="#1c2b43" d="M31 6h4q3 0 6 4l3 4H31zM8 7h8v6H8zm11 0h8v6h-8z"/>
+          </svg>`;
+}
+function ridePosition(leg,time) {
+  const stops=leg.stops, offset=leg.day*1440;
+  const i=stops.findIndex((s,j)=>j>0 && s.a+offset>time);
+  if(i<0) return {i:stops.length,progress:1};
+  const f=travelProgress(stops[i-1].d+offset,stops[i].a+offset,time);
+  return {i,progress:(i-1+f)/(stops.length-1)};
+}
+function rideScene(stops) {
+  const steps=stops.length-1;
+  return `<div class="rideScene" aria-hidden="true">
+    <svg viewBox="0 0 360 70" preserveAspectRatio="none" class="rideCity">
+      <path fill="currentColor" opacity=".24" d="M0 42Q25 16 51 36T108 39Q135 22 176 41T254 35T320 31T360 34V70H0Z"/>
+      <path fill="currentColor" opacity=".45" d="M0 70V34H13V21H29V46H43V39H62V53H92V38H105V30H119V46H131V22H135V17H146V22H150V50H162V43H184V54H224V40H244V28H260V45H288V51H303V32H321V45H332V19H352V37H360V70Z"/>
+      <path fill="currentColor" d="M0 70V50H17V39H34V56H54V47H73V35H88V57H111V49H124V59H171V51H197V37H213V54H251V46H269L273 25H270V19H274L276 3L278 19H282V25H279L283 46H295V57H311V49H323V32H337V55H360V70Z"/>
+      <path stroke="var(--paper)" fill="none" stroke-width="2" stroke-dasharray="4 4" d="M16 27h11m-11 5h11m119-4h-11m11 5h-11m201-7h14m-14 5h14M76 41h10m-10 5h10m113-3h12m-12 5h12"/>
+    </svg>
+    <div class="rideLine">
+      ${stops.map((_,j)=>j%Math.ceil(steps/11) && j!==steps ? "" : `<i style="left:${100*j/steps}%"></i>`).join("")}
+      <div class="rideTrain">${trainDrawing()}</div>
+    </div>
+  </div>`;
+}
 function assist() {
   if (!guide) return "진행 중인 안내가 없습니다.";
-  const g = guide,
-    l = g.path[g.i],
-    next = g.path[g.i + 1],
-    t = (Date.now() - g.start) / 60000,
-    s = l.stops;
-  const idx = s.findIndex((x) => x.a + l.day * 1440 > t);
-  const done = t >= l.a && g.boarded;
-  const state = !g.boarded
-    ? t > l.d
-      ? "탑승 확인 필요"
-      : l.d - t <= 3
-        ? "열차 접근 중"
-        : g.i
-          ? "환승 대기"
-          : "탑승 전"
-    : done
-      ? next
-        ? "환승 안내"
-        : "도착 예정 시각이 지났습니다"
-      : t < l.d
-        ? "탑승 확인"
-        : idx === s.length - 1 && l.a - t <= 3
-          ? next
-            ? "환승역 접근"
-            : "목적지역 접근"
-          : "이동 중";
-  const n = s[Math.max(0, idx < 0 ? s.length - 1 : idx - 1)].n;
-  return (
-    (next && t > next.d && done
-      ? "<p class=disruption>연결 열차가 출발했습니다. 환승역에서 다시 검색하세요.</p>"
-      : "") +
-    mast(state, tag(l.line) + esc(l.dest) + "행 " + grade(l)) +
-    "<section class=rideProgress><div><b>" +
-    esc(s[0].n) +
-    "</b><small>예정 " +
-    clock(l.a) +
-    "</small><b>" +
-    esc(s.at(-1).n) +
-    '</b></div><progress aria-label="예상 운행 진행률" max="1" value="' +
-    Math.min(1, Math.max(0, (t - l.d) / Math.max(1, l.a - l.d))) +
-    '"></progress></section>' +
-    box(
-      !g.boarded
-        ? "<h2>" +
-            esc(s[0].n) +
-            " · " +
-            clock(l.d) +
-            "</h2>" +
-            plat({ line: l.line, s }, 0) +
-            " · " +
-            (t <= l.d ? Math.ceil(l.d - t) + "분 후 출발" : "출발 시각 경과") +
-            btn(
-              g.i ? "다음 열차 탑승 확인" : "탑승 확인",
-              () => {
-                g.boarded = true;
-                render();
-              },
-              "primary wide",
-            )
-        : "<h2>" +
-            esc(n) +
-            "</h2>" +
-            (idx >= 0
-              ? "다음 역 " +
-                esc(s[idx].n) +
-                " · " +
-                (s.length - idx) +
-                "정거장 남음"
-              : "") +
-            "<p>" +
-            esc(s.at(-1).n) +
-            " 도착 예정 " +
-            clock(l.a) +
-            "</p>",
-    ) +
-    (next
-      ? box(
-          "환승 " +
-            tag(next.line) +
-            esc(next.dest) +
-            "행 " +
-            clock(next.d) +
-            " · " +
-            plat({ line: next.line, s: next.stops }, 0) +
-            " · 환승 " +
-            (next.d - l.a) +
-            "분" +
-            (done
-              ? btn(
-                  "하차 후 환승 대기",
-                  () => {
-                    g.i++;
-                    g.boarded = false;
-                    render();
-                  },
-                  "primary wide",
-                )
-              : ""),
-        )
-      : "") +
-    btn(
-      "다시 검색",
-      () => {
-        from = g.boarded ? n : s[0].n;
-        to = g.path.at(-1).stops.at(-1).n;
-        via = when = "";
-        mode = "최소시간";
-        arrive = "출발";
-        guide = null;
-        run();
-      },
-      "chip",
-    ) +
-    btn(done && !next ? "도착 완료" : "안내 종료", () => {
-      guide = null;
-      go(0);
-    }) +
-    "<p>시간표로 계산한 예상 위치입니다. 실제 탑승과 하차는 직접 확인하세요.</p>"
-  );
+  const g=guide,l=g.path[g.i],next=g.path[g.i+1],last=g.path.at(-1);
+  const t=(Date.now()-g.start)/60000,s=l.stops,end=s.at(-1);
+  const {i,progress}=ridePosition(l,t);
+  const done=g.boarded && t>=l.a, waiting=!g.boarded, before=t<l.d;
+  const leftStops=s.length-i, current=s[i-1];
+  const minutesTo=m=>Math.max(0,Math.ceil(m-t));
+  const state=waiting ? t>l.d ? "탑승 확인 필요" : l.d-t<=3 ? "열차 접근 중" : g.i ? "환승 대기" : "탑승 전"
+    : done ? next ? "환승 안내" : "도착 예정 시각이 지났습니다"
+    : before ? "탑승 확인" : leftStops===1 && l.a-t<=3 ? next ? "환승역 접근" : "목적지역 접근" : "이동 중";
+  const title=waiting ? t>l.d ? "출발 시각이 지났어요" : `<strong>${minutesTo(l.d)}분 후</strong> 출발`
+    : done ? `${esc(end.n)}에서 <strong>${next?"환승":"하차"}</strong>`
+    : `${esc(end.n)}까지 <strong>${minutesTo(l.a)}분</strong>`;
+  const action=waiting ? btn(g.i?"다음 열차 탑승 확인":"탑승 확인",()=>{
+    g.boarded=true;render();
+  },"primary wide") : done && next ? btn("하차 후 환승 대기",()=>{
+    g.i++;g.boarded=false;g.expanded=false;render();
+  },"primary wide") : "";
+  const stopRow=(stop,j)=>`<li class="${j<i-1?"past":j===i-1?"here":""}"><span>${esc(stop.n)}</span><time>${clock(stop.a+l.day*1440)}</time></li>`;
+  const transfers=g.path.slice(g.i+1).map((leg,index)=>{
+    const prev=g.path[g.i+index], final=leg===last;
+    return `<div class="rideChange"><div>${tag(leg.line)} ${esc(leg.dest)}행</div>
+      <small>${plat({line:leg.line,s:leg.stops},0)} · ${clock(leg.d)} 출발 · 환승 ${leg.d-prev.a}분</small></div>
+      <div class="rideStep" style="--rail:${lines[leg.line].color}"><b>${esc(leg.stops.at(-1).n)}</b><span>${final?"도착":"환승"}</span><time>${clock(leg.a)}</time></div>`;
+  }).join("");
+  const search=btn("다시 검색",()=>{
+    from=g.boarded?current.n:s[0].n;
+    to=last.stops.at(-1).n;
+    via=when="";
+    mode="최소시간";arrive="출발";guide=null;run();
+  });
+  const exit=btn(done&&!next?"도착 완료":"안내 종료",()=>{guide=null;go(0);},done&&!next?"primary":"");
+  const color=lines[l.line].color;
+  return `<div class="ride" style="--rail:${color};--pos:${progress*100}%">
+    <section class="mast rideHead">
+      <div class="rideState"><span>${state}</span><small>${g.i+1} / ${g.path.length} 구간</small></div>
+      <h1>${title}</h1>
+      <div class="rideService"><b style="background:${color};color:${contrast(color)}">${esc(l.line)}</b><span>${esc(l.dest)}행</span><small>${grade(l)}</small></div>
+    </section>
+    <section class="rideProgress" aria-label="이번 구간">
+      <div class="rideLead" aria-live="polite">${icon(3)}<b>${waiting ? esc(s[0].n) : done ? esc(end.n) : before ? "출발 대기" : "다음 역 "+esc(s[i].n)}</b>
+        <span>${waiting?plat({line:l.line,s},0):done?next?"환승역":"목적지":leftStops+"정거장 남음"}</span>
+      </div>
+      ${rideScene(s)}
+      <progress aria-label="예상 운행 진행률" max="1" value="${progress}"></progress>
+      <div class="rideEnds"><div>${esc(s[0].n)}<small>${clock(l.d)} 출발</small></div><div>${esc(end.n)}<small>${clock(l.a)} ${next?"환승":"도착"}</small></div></div>
+      ${!done?action:""}
+    </section>
+    ${done && next && t>next.d ? '<p class="disruption">연결 열차가 출발했습니다. 환승역에서 다시 검색하세요.</p>':""}
+    <section class="ridePlan" aria-label="남은 경로">
+      <div class="rideSummary"><b>이동 경로</b><span>${next?"환승 "+(g.path.length-g.i-1)+"회 남음":"직통"} · ${clock(last.a)} 도착 예정</span></div>
+      <div class="rideStep"><b>${esc(s[0].n)}</b><time>${clock(l.d)}</time></div>
+      ${s.length>2?`<details class="rideStops" ${g.expanded?"open":""}><summary>중간 정차역 ${s.length-2}개</summary><ol>${s.slice(1,-1).map((stop,j)=>stopRow(stop,j+1)).join("")}</ol></details>`:""}
+      <div class="rideStep"><b>${esc(end.n)}</b><span>${next?"환승":"하차"}</span><time>${clock(l.a)}</time></div>
+      ${transfers}
+      ${done?action:""}
+    </section>
+    <div class="rideActions">${search}${exit}</div>
+    <p class="rideNote">시간표 기준 예상 위치입니다. 승하차 전 역 안내를 확인하세요.</p>
+  </div>`;
 }
+main.addEventListener("toggle",e=>{
+  if (guide && e.target.matches(".rideStops") && e.target.isConnected) guide.expanded=e.target.open;
+},true);
 let install,
   alarms = [];
 const rideKey = saveKey + ".ride";
@@ -4081,6 +4049,14 @@ window.addEventListener("resize", () => {
 let lastMinute = Math.floor(now());
 setInterval(() => {
   const t = Date.now();
+  if (page==="안내" && guide) {
+    const ride=$(".ride");
+    if (ride) {
+      const {progress}=ridePosition(guide.path[guide.i],(t-guide.start)/60000);
+      ride.style.setProperty("--pos",progress*100+"%");
+      ride.querySelector("progress").value=progress;
+    }
+  }
   alarms = alarms.filter((a) => {
     if (a.at > t) return true;
     notify(a.label + " 임박");
