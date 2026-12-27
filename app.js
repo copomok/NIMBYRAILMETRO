@@ -1945,7 +1945,7 @@ function loadTracks() {
           if (edge.via) table.set(key+"|"+edge.via,trace);
         }
       }
-      tracks = payload.geometry.map((path) => {
+      tracks = (payload.displayGeometry || payload.geometry).map((path) => {
         const points = path.map(mercator);
         const xs = points.map((p) => p[0]),
           ys = points.map((p) => p[1]);
