@@ -418,8 +418,8 @@ export function passengerConnectorTracks(geometry){
 
 // Display-only overview derived from whole existing saved paths. Service
 // geometry / authored line shapes are selection hints, never drawing input.
-// No disconnected fragments are joined; every output edge is an original
-// edge (including the pre-existing reviewed display repairs).
+// Only explicitly suppressed parallel track may be tapered onto its visible
+// representative; all underlying route and source geometry stays unchanged.
 export function sourceRailOverview(source,{preferred=[],guides=[],required=[],families=new Map(),hubs=[]}={}){
  const id=point=>point.join(',');
  const edgeId=(a,b)=>[id(a),id(b)].sort().join('|');
@@ -493,7 +493,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    if(best)selected.add(best.index);
   }
  }
- if(!selected.size)return {paths:railDisplayStroke(source),snap:coord=>coord};
+ if(!selected.size){const paths=railDisplayStroke(source);return {paths,sourcePaths:paths,joins:[],snap:coord=>coord};}
  // Restore entire significant connected approaches from the original map,
  // rather than clipping them at train stops. Only exact shared source
  // vertices are used here; geometric proximity is not a connection.
@@ -533,7 +533,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
  }
  const junction=new Set([...directions].filter(([,u])=>u.some(a=>u.some(b=>Math.abs(dot(a,b))<.94))).map(([k])=>k));
  chosen.sort((a,b)=>Number(b.force)-Number(a.force)||Number(b.score>0)-Number(a.score>0)||b.score/b.total-a.score/a.total||b.total-a.total||a.index-b.index);
- const drawn=indexEdges(120),edges=new Set(),paths=[];
+ const drawn=indexEdges(120),edges=new Set(),paths=[],suppressed=new Set();
  const tolerance=35;
  function covered(e){
   // Require complete directional coverage. A crossing, an isolated
@@ -555,7 +555,8 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   let part=[];
   const flush=()=>{if(part.length>1)paths.push(part);part=[];};
   for(const e of row.edges){
-   if(edges.has(e.k)||(!row.force&&!junction.has(id(e.a))&&!junction.has(id(e.b))&&covered(e))){flush();continue;}
+   if(edges.has(e.k)){flush();continue;}
+   if(!row.force&&!junction.has(id(e.a))&&!junction.has(id(e.b))&&covered(e)){suppressed.add(e.k);flush();continue;}
    edges.add(e.k);drawn.add(e);
    if(part.length&&id(part.at(-1))!==id(e.a))flush();
    if(!part.length)part.push(e.a);
@@ -675,8 +676,210 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   displayIndex=indexEdges(120);
   for(const path of displayPaths)for(let i=1;i<path.length;i++){
    const a=path[i-1],b=path[i],ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
-   if(d>1e-6)displayIndex.add({a,b,ma,mb,vec,d,unit:vec.map(x=>x/d)});
+   if(d>1e-6)displayIndex.add({a,b,ma,mb,vec,d,unit:vec.map(x=>x/d),k:edgeId(a,b)});
   }
+ }
+ // A dead-end platform or siding that is already represented by the
+ // station spine does not need its own short stub. Prune only source
+ // terminals (not cut-through lines) and only covered unprotected edges.
+ if(hubAreas.length){
+  const sourceDegree=new Map(),visibleDegree=new Map(),yardEdges=new Map(),pruned=new Set(),queue=[];
+  const count=(map,point)=>map.set(id(point),(map.get(id(point))||0)+1);
+  for(const row of rows)for(const e of row.edges)if(!yardEdges.has(e.k)){
+   yardEdges.set(e.k,e);count(sourceDegree,e.a);count(sourceDegree,e.b);
+  }
+  yardEdges.clear();
+  for(const path of displayPaths)for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i],k=edgeId(a,b);
+   if(yardEdges.has(k))continue;
+   const ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
+   if(d<1e-6)continue;
+   const e={a,b,ma,mb,vec,d,k,unit:vec.map(v=>v/d)};
+   yardEdges.set(k,e);count(visibleDegree,a);count(visibleDegree,b);
+  }
+  for(const e of yardEdges.values())for(const p of [e.a,e.b])
+   if(sourceDegree.get(id(p))===1&&visibleDegree.get(id(p))===1)queue.push({e,p});
+  const atVertex=new Map();
+  for(const e of yardEdges.values())for(const p of [e.a,e.b]){
+   const k=id(p);if(!atVertex.has(k))atVertex.set(k,[]);atVertex.get(k).push(e);
+  }
+  for(let i=0;i<queue.length;i++){
+   const {e,p}=queue[i];
+   if(pruned.has(e.k)||visibleDegree.get(id(p))!==1||protectedKeys.has(e.k)||spineKeys.has(e.k)||mandatory.has(e.k))continue;
+   const hub=hubAreas.find(h=>Math.max(distance(h.center,e.ma),distance(h.center,e.mb))<=h.radius+100&&
+    [0,.25,.5,.75,1].every(t=>{
+     const q=e.ma.map((v,j)=>v+e.vec[j]*t);
+     return h.spine.some(other=>other.k!==e.k&&Math.abs(dot(e.unit,other.unit))>.95&&projection(q,other).d<=Math.min(140,h.tolerance));
+    }));
+   if(!hub)continue;
+   pruned.add(e.k);hidden.add(e.k);
+   const next=id(e.a)===id(p)?e.b:e.a,k=id(next);
+   visibleDegree.set(id(p),0);visibleDegree.set(k,visibleDegree.get(k)-1);
+   if(visibleDegree.get(k)===1&&sourceDegree.get(k)<=2)
+    for(const n of atVertex.get(k)||[])if(!pruned.has(n.k))queue.push({e:n,p:next});
+  }
+  if(pruned.size){
+   const result=[];
+   for(const path of displayPaths){
+    let part=[];
+    for(let i=1;i<path.length;i++){
+     const a=path[i-1],b=path[i];
+     if(pruned.has(edgeId(a,b))){if(part.length>1)result.push(part);part=[];continue;}
+     if(!part.length)part.push(a);part.push(b);
+    }
+    if(part.length>1)result.push(part);
+   }
+   displayPaths=result;
+  }
+ }
+ // Reconnect the visible side of a deliberately collapsed parallel lane.
+ // Only a dangling endpoint with an exact source continuation that was
+ // suppressed by directional coverage can qualify. An unrelated crossing,
+ // missing route, or ordinary terminal never becomes a guessed connection.
+ // Tapers are display-only, at most a few hundred metres, and end exactly
+ // on the retained representative with a shared display vertex.
+ let sourcePaths=displayPaths;
+ const joins=[],added=new Set(),keptEdges=new Map(),degree=new Map(),hiddenAt=new Map();
+ const addAt=(map,k,value)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(value);};
+ for(const path of displayPaths)for(let i=1;i<path.length;i++){
+  const a=path[i-1],b=path[i],k=edgeId(a,b);
+  if(keptEdges.has(k))continue;
+  const ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
+  if(d<1e-6)continue;
+  const e={a,b,ma,mb,vec,d,k,unit:vec.map(x=>x/d),families:new Set([...sourceRowsByEdge.get(k)||[]].flatMap(row=>[...families.get(row.index)||[]]))};
+  keptEdges.set(k,e);addAt(degree,id(a),e);addAt(degree,id(b),e);
+ }
+ for(const row of rows)for(const e of row.edges){
+  if(keptEdges.has(e.k)||added.has(e.k))continue;
+  added.add(e.k);addAt(hiddenAt,id(e.a),e);addAt(hiddenAt,id(e.b),e);
+ }
+ const targets=indexEdges(160);
+ for(const e of keptEdges.values())targets.add(e);
+ const split=new Map();
+ const interpolate=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+ const geographic=([x,y])=>[x/89000,y/111000];
+ for(const [vertex,incident] of degree){
+  if(incident.length!==1||!hiddenAt.has(vertex))continue;
+  const incoming=incident[0],start=id(incoming.a)===vertex?incoming.a:incoming.b,p=metric(start);
+  const previous=id(incoming.a)===vertex?incoming.mb:incoming.ma;
+  const arrive=delta(previous,p).map(v=>v/incoming.d);
+  const hub=hubAreas.filter(h=>distance(p,h.center)<=h.radius+100).sort((a,b)=>distance(p,a.center)-distance(p,b.center))[0];
+  const cap=hub?hub.tolerance:35;
+  let best=null;
+  for(const missing of hiddenAt.get(vertex)){
+   const collapsed=hidden.has(missing.k)||suppressed.has(missing.k);
+   if(!collapsed&&!hub)continue;
+   const reversed=id(missing.b)===vertex,dir=missing.unit.map(v=>reversed?-v:v);
+   if(dot(arrive,dir)<-.1)continue;
+   // Check points on the hidden source in the outgoing direction; this
+   // rules out an arbitrary nearest-rail attachment at a grade crossing.
+   const sampleLen=Math.min(missing.d,Math.max(70,cap*1.1));
+   const sample=p.map((v,i)=>v+dir[i]*sampleLen);
+   for(const target of targets.near(p,cap+sampleLen+60)){
+    if(target.k===incoming.k||id(target.a)===vertex||id(target.b)===vertex)continue;
+    if(Math.abs(dot(dir,target.unit))<.965)continue;
+    const targetFamilies=target.families;
+    if(missing.families?.size&&targetFamilies.size&&![...missing.families].some(f=>targetFamilies.has(f))&&
+      !(hub&&hidden.has(missing.k)&&hub.spine.some(e=>e.k===target.k)))continue;
+    const q0=projection(p,target),q1=projection(sample,target);
+    if(q0.d>cap||q1.d>cap)continue;
+    if(!collapsed){
+     // An unselected source continuation is eligible only in the station
+     // envelope, with the same corridor covering all local source samples.
+     const samples=[.25,.5,.75].map(t=>interpolate(p,sample,t));
+     if(q0.d>Math.min(cap,105)||samples.some(point=>projection(point,target).d>Math.min(cap,105)))continue;
+    }
+    const forward=dot(dir,delta(q0.q,q1.q));
+    if(forward<Math.min(7,sampleLen*.2))continue;
+    const direction=dot(dir,target.unit)>=0?1:-1;
+    const taper=Math.max(45,Math.min(240,q0.d*2.3+40));
+    const t=Math.max(0,Math.min(1,q0.t+direction*taper/target.d));
+    const q=target.ma.map((v,i)=>v+target.vec[i]*t);
+    const advance=dot(dir,delta(p,q)),length=distance(p,q);
+    if(advance<Math.min(22,taper*.3)||length>Math.min(330,cap*2+120))continue;
+    // Only draw a local taper to a corridor that actually covers the
+    // suppressed source. It must not leap beyond that source.
+    if(advance>missing.d+Math.max(35,cap*.3))continue;
+    const cost=q0.d+q1.d*.5+(1-Math.abs(dot(dir,target.unit)))*75+(hub&&!hub.spine.some(e=>e.k===target.k)?20:0);
+    if(!best||cost<best.cost)best={target,t,q,dir,direction,advance,length,cost,missing};
+   }
+  }
+  if(!best)continue;
+  const {target,t,q,dir,direction,length}=best;
+  const end=t<=1e-9?target.a:t>=1-1e-9?target.b:interpolate(target.a,target.b,t);
+  const control=Math.min(length*.33,85);
+  const c1=p.map((v,i)=>v+dir[i]*control),c2=q.map((v,i)=>v-target.unit[i]*direction*control);
+  const curve=[start];
+  const steps=Math.max(2,Math.min(6,Math.ceil(length/25)));
+  for(let j=1;j<steps;j++){
+   const u=j/steps,v=1-u;
+   curve.push(geographic(p.map((x,i)=>v*v*v*x+3*v*v*u*c1[i]+3*v*u*u*c2[i]+u*u*u*q[i])));
+  }
+  curve.push(end);
+  if(t>1e-9&&t<1-1e-9)addAt(split,target.k,{t,point:end,target});
+  joins.push({path:curve,source:best.missing.k,representative:target.k,offset:projection(p,target).d,scope:hub?'station':'parallel'});
+ }
+ // Some throat turnouts are not parallel and must keep their actual
+ // saved curve. For any still open end, follow exact missing source
+ // vertices for a short distance back to the displayed network. This
+ // never extends over an unverified gap or creates an inferred crossing.
+ const restored=[],restoredKeys=new Set(),joined=new Set(joins.map(j=>id(j.path[0])));
+ for(const [vertex,incident] of [...degree]){
+  if(degree.get(vertex)?.length!==1||joined.has(vertex)||!hiddenAt.has(vertex))continue;
+  const incoming=incident[0],start=id(incoming.a)===vertex?incoming.a:incoming.b;
+  const p=metric(start),hub=hubAreas.find(h=>distance(p,h.center)<=h.radius+100);
+  const cap=hub?450:120;
+  const frontier=[{vertex,points:[start],length:0,edges:[]}],bestDistance=new Map([[vertex,0]]);
+  let found=null;
+  while(frontier.length){
+   frontier.sort((a,b)=>a.length-b.length);
+   const state=frontier.shift();
+   if(state.vertex!==vertex&&degree.has(state.vertex)){
+    if(state.vertex!==id(incoming.a)&&state.vertex!==id(incoming.b)&&state.edges.some(e=>!hidden.has(e.k)&&!suppressed.has(e.k))){
+     found=state;break;
+    }
+    continue;
+   }
+   if(state.edges.length>=7)continue;
+   for(const e of hiddenAt.get(state.vertex)||[]){
+    if(restoredKeys.has(e.k))continue;
+    const next=id(e.a)===state.vertex?e.b:e.a,k=id(next),total=state.length+e.d;
+    if(total>cap||total>=(bestDistance.get(k)??Infinity))continue;
+    if(hub&&distance(metric(next),hub.center)>hub.radius+150)continue;
+    bestDistance.set(k,total);
+    frontier.push({vertex:k,points:[...state.points,next],length:total,edges:[...state.edges,e]});
+   }
+  }
+  if(found){
+   for(const e of found.edges){restoredKeys.add(e.k);addAt(degree,id(e.a),e);addAt(degree,id(e.b),e);}
+   restored.push(found.points);
+  }
+ }
+ if(restored.length){displayPaths=railDisplayStroke([...displayPaths,...restored]);sourcePaths=displayPaths;}
+ if(joins.length){
+  // Insert the exact merge anchor in the representative before drawing its
+  // taper. Both strokes retain their shared anchor through zoom rendering.
+  displayPaths=displayPaths.map(path=>{
+   const result=[path[0]];
+   for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i],parts=split.get(edgeId(a,b));
+    if(parts){
+     const forward=id(a)===id(parts[0].target.a);
+     for(const part of [...parts].sort((a,b)=>(a.t-b.t)*(forward?1:-1)))
+      if(id(result.at(-1))!==id(part.point))result.push(part.point);
+    }
+    result.push(b);
+   }
+   return result;
+  });
+  displayPaths=railDisplayStroke([...displayPaths,...joins.map(j=>j.path)]);
+ }
+ // Rebuild the painting index with the final display strokes. The geometry
+ // supplied to railway calculations still comes from the original graph.
+ displayIndex=indexEdges(120);
+ for(const path of displayPaths)for(let i=1;i<path.length;i++){
+  const a=path[i-1],b=path[i],ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
+  if(d>1e-6)displayIndex.add({a,b,ma,mb,vec,d,unit:vec.map(v=>v/d)});
  }
  // Only marker/label painting is projected. Coordinates used for train
  // operations, station lookup and the original rail graph never change.
@@ -700,5 +903,5 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   if(!best||best.d<1e-5)return coord;
   return {...coord,lon:best.e.a[0]+(best.e.b[0]-best.e.a[0])*best.t,lat:best.e.a[1]+(best.e.b[1]-best.e.a[1])*best.t};
  }
- return {paths:displayPaths,snap};
+ return {paths:displayPaths,snap,joins,sourcePaths};
 }
