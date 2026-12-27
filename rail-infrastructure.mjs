@@ -739,7 +739,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
  // Tapers are display-only, at most a few hundred metres, and end exactly
  // on the retained representative with a shared display vertex.
  let sourcePaths=displayPaths;
- const joins=[],added=new Set(),keptEdges=new Map(),degree=new Map(),hiddenAt=new Map();
+ const joins=[],approachPrefixes=[],added=new Set(),keptEdges=new Map(),degree=new Map(),hiddenAt=new Map();
  const addAt=(map,k,value)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(value);};
  for(const path of displayPaths)for(let i=1;i<path.length;i++){
   const a=path[i-1],b=path[i],k=edgeId(a,b);
@@ -804,26 +804,65 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
     if(!best||cost<best.cost)best={target,t,q,dir,direction,advance,length,cost,missing};
    }
   }
+  // A diverging approach may first curve towards the main track rather
+  // than running parallel at its cut. In a station envelope, follow the
+  // exact omitted source continuation until its own direction lines up.
+  // Only then use a short representative taper. This preserves the
+  // authentic bend, e.g. the south-west Cheonan approach.
+  if(!best&&hub){
+   const frontier=[{vertex,points:[start],edges:[],length:0,dir:arrive}];
+   const visited=new Map([[vertex,0]]);
+   while(frontier.length){
+    frontier.sort((a,b)=>a.length-b.length);
+    const state=frontier.shift();
+    if(state.edges.length>=6||state.length>500)continue;
+    for(const missing of hiddenAt.get(state.vertex)||[]){
+     const backward=id(missing.b)===state.vertex,dir=missing.unit.map(v=>backward?-v:v);
+     if(dot(state.dir,dir)<.15)continue;
+     const endpoint=backward?missing.a:missing.b,k=id(endpoint),m=metric(endpoint),travel=state.length+missing.d;
+     if(travel>500||travel>=(visited.get(k)??Infinity)||distance(m,hub.center)>hub.radius+200)continue;
+     if(degree.has(k))continue; // exact connections are handled without taper
+     visited.set(k,travel);
+     const path=[...state.points,endpoint],chain=[...state.edges,missing];
+     const back=m.map((v,i)=>v-dir[i]*Math.min(45,missing.d));
+     for(const target of targets.near(m,165)){
+      if(target.k===incoming.k||Math.abs(dot(dir,target.unit))<.96)continue;
+      const direction=dot(dir,target.unit)>=0?1:-1,q0=projection(m,target),qBack=projection(back,target);
+      const targetFamilies=target.families,sourceFamilies=missing.families;
+      if(sourceFamilies?.size&&targetFamilies.size&&![...sourceFamilies].some(f=>targetFamilies.has(f))&&!hub.spine.some(e=>e.k===target.k))continue;
+      if(q0.d>Math.min(65,hub.tolerance)||qBack.d>Math.min(100,hub.tolerance))continue;
+      const t=Math.max(0,Math.min(1,q0.t+direction*Math.max(25,Math.min(95,q0.d*1.8+25))/target.d));
+      const q=target.ma.map((v,i)=>v+target.vec[i]*t),advance=dot(dir,delta(m,q)),length=distance(m,q);
+      if(advance<8||length>145)continue;
+      const cost=travel+q0.d*2+length+(hub.spine.some(e=>e.k===target.k)?0:40);
+      if(!best||cost<best.cost)best={target,t,q,dir,direction,advance,length,cost,missing:chain[0],prefix:path,origin:m};
+     }
+     if(!best||travel<best.cost)frontier.push({vertex:k,points:path,edges:chain,length:travel,dir});
+    }
+   }
+  }
   if(!best)continue;
   const {target,t,q,dir,direction,length}=best;
+  const origin=best.origin||p,anchor=best.prefix?.at(-1)||start;
   const end=t<=1e-9?target.a:t>=1-1e-9?target.b:interpolate(target.a,target.b,t);
   const control=Math.min(length*.33,85);
-  const c1=p.map((v,i)=>v+dir[i]*control),c2=q.map((v,i)=>v-target.unit[i]*direction*control);
-  const curve=[start];
+  const c1=origin.map((v,i)=>v+dir[i]*control),c2=q.map((v,i)=>v-target.unit[i]*direction*control);
+  const curve=[anchor];
   const steps=Math.max(2,Math.min(6,Math.ceil(length/25)));
   for(let j=1;j<steps;j++){
    const u=j/steps,v=1-u;
-   curve.push(geographic(p.map((x,i)=>v*v*v*x+3*v*v*u*c1[i]+3*v*u*u*c2[i]+u*u*u*q[i])));
+   curve.push(geographic(origin.map((x,i)=>v*v*v*x+3*v*v*u*c1[i]+3*v*u*u*c2[i]+u*u*u*q[i])));
   }
   curve.push(end);
   if(t>1e-9&&t<1-1e-9)addAt(split,target.k,{t,point:end,target});
-  joins.push({path:curve,source:best.missing.k,representative:target.k,offset:projection(p,target).d,scope:hub?'station':'parallel'});
+  if(best.prefix)approachPrefixes.push(best.prefix);
+  joins.push({path:curve,from:start,source:best.missing.k,representative:target.k,offset:projection(origin,target).d,scope:hub?'station':'parallel'});
  }
  // Some throat turnouts are not parallel and must keep their actual
  // saved curve. For any still open end, follow exact missing source
  // vertices for a short distance back to the displayed network. This
  // never extends over an unverified gap or creates an inferred crossing.
- const restored=[],restoredKeys=new Set(),joined=new Set(joins.map(j=>id(j.path[0])));
+ const restored=[],restoredKeys=new Set(),joined=new Set(joins.map(j=>id(j.from)));
  for(const [vertex,incident] of [...degree]){
   if(degree.get(vertex)?.length!==1||joined.has(vertex)||!hiddenAt.has(vertex))continue;
   const incoming=incident[0],start=id(incoming.a)===vertex?incoming.a:incoming.b;
@@ -855,7 +894,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    restored.push(found.points);
   }
  }
- if(restored.length){displayPaths=railDisplayStroke([...displayPaths,...restored]);sourcePaths=displayPaths;}
+ if(restored.length||approachPrefixes.length){displayPaths=railDisplayStroke([...displayPaths,...restored,...approachPrefixes]);sourcePaths=displayPaths;}
  if(joins.length){
   // Insert the exact merge anchor in the representative before drawing its
   // taper. Both strokes retain their shared anchor through zoom rendering.
