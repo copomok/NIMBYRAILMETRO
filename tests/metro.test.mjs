@@ -1181,6 +1181,7 @@ test("신부 진입선, 노량진 분기와 용산 곡선을 계통별로 선택
   const route=(a,b,line)=>tracks.traces.find(e=>e.a===a&&e.b===b&&e.names.includes(line)).points;
   const has=(path,x,y)=>path.some(([u,v])=>x===u&&y===v);
   const sinbu=route("신부","천안","경부선"),west=route("쌍용","천안","경부선");
+  assert.ok(has(sinbu,127.158199,36.821466)&&has(sinbu,127.157397,36.820619));
   assert.deepEqual(sinbu.at(-9),west.at(-9));
   const local=route("노량진","영등포중앙","신강서선");
   const b=route("구로","서울","GTX-B"), c=route("남목동","서울","GTX-C");

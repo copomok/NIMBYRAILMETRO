@@ -436,7 +436,11 @@ function applyCorridors(edges,r) {
   const sinbu=find("신부","천안","경부선");
   const west=find("쌍용","천안","경부선");
   const stop=project(sinbu.points.at(-1),...r.sinbu.slice(-2));
-  Object.assign(sinbu,assemble(sinbu,[[sinbu.points[8],...r.sinbu.slice(0,-1),stop]]));
+  const metroNorth=project(sinbu.points[0],...r.sinbuNorth.slice(0,2));
+  Object.assign(sinbu,assemble(sinbu,[
+    [metroNorth,...r.sinbuNorth.slice(1)],
+    [...r.sinbu.slice(0,-1),stop]
+  ]));
   Object.assign(west,assemble(west,[[...west.points.slice(8,16),...r.ssangyong.slice(0,-1),stop]]));
 
   const line=find("노량진","영등포중앙","경부선");

@@ -11,6 +11,7 @@ export function railLayers(geometry,mainline) {
 // Use source coordinates, not indices in the save. These are physical tracks, independent of services.
 export function junctionTracks(geometry) {
   const keys={
+    cheonanMetroNorth:[127.155274,36.848141,127.157397,36.820619],
     cheonanWest:[127.145547,36.809864,127.157307,36.820531],
     cheonanEast:[127.146385,36.806714,127.148749,36.817687],
     cheonanSouth:[127.145547,36.809864,127.142233,36.804048],
@@ -65,6 +66,7 @@ export function railCorridors(geometry) {
   return {
     cheonanEast:r.cheonanEast,
     hoedeok, seongju,
+    sinbuNorth:r.cheonanMetroNorth.slice(3).filter((point,i,all)=>!i||point.join()!==all[i-1].join()),
     sinbu:r.cheonanWest.slice(0,8).reverse(),
     ssangyong:r.cheonanSouth.slice(1,4).reverse(),
     yeongdeungpo:gyeongbu.slice(22,32),
@@ -216,4 +218,63 @@ export function suwonThroughTrack(latest,platform,southbound){
  const anchor=stationTrackProjection([127.000173,37.266938],points[i-1],points[i],stationTrackLimit('수원'));
  if(!anchor)return null;
  return {points:[...points.slice(0,i),anchor.point,...points.slice(i)],stop:i};
+}
+
+// Cheonan has three separate north approaches. The saved polylines are
+// split at the station throat, so the display route uses a common stop
+// anchor on its own approach and keeps the small joins estimated.
+export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const north=latest.tracks[highSpeed?(southbound?1616:1615):(southbound?4445:4449)];
+ const south=latest.tracks[highSpeed?(southbound?1611:1607):(southbound?153:158)];
+ const throat=highSpeed?(southbound?latest.tracks[106].slice(71,74).reverse():north.slice(19)):north.slice(0,3).reverse();
+ const station=[127.14651,36.810076];
+ const edge=throat.filter((p,i)=>!i||p.join()!==throat[i-1].join());
+ const anchor=stationTrackProjection(station,edge[0],edge[1],370)?.point;
+ if(!anchor)return null;
+ if(highSpeed&&other==='정안'){
+  const i=south.findIndex((point,j)=>j>0&&point[1]>36.603817&&south[j-1][1]<36.603817);
+  if(i<0)return null;
+  const jeongan=stationTrackProjection([127.111089,36.603817],south[i-1],south[i],100)?.point;
+  if(!jeongan)return null;
+  return [anchor,...south.slice(i).filter(p=>p[1]<anchor[1]).reverse(),jeongan];
+ }
+ if(other==='목천'&&base){
+  const tail=base.filter(p=>p[1]<36.78||p[0]>127.224);
+  const branch=latest.tracks[southbound?153:158];
+  return tail.length?[anchor,...branch.filter(p=>p[1]<anchor[1]&&p[0]<127.224).slice().reverse()
+   .filter((p,i,all)=>!i||p[1]<=all[i-1][1]),...tail]:null;
+ }
+ if(highSpeed&&['수영','동탄','원평'].includes(other)&&base){
+  const first=north[0],i=base.findLastIndex(([x,y])=>Math.abs(x-first[0])<.00015&&Math.abs(y-first[1])<.00015);
+  const prefix=i>=0?base.slice(0,i):base.filter(p=>p[1]>first[1]);
+  if(!prefix.length)return null;
+  return [...prefix,...north.filter(p=>p[1]>anchor[1]),anchor];
+ }
+ if(['아산','조치원'].includes(other)&&base){
+  const exit=base.filter(p=>p[1]<anchor[1]-.001);
+  return exit.length?[anchor,...exit]:null;
+ }
+ if(!highSpeed&&other==='평택'&&base){
+  const prefix=base.filter(p=>p[1]>36.879);
+  return prefix.length?[...prefix,...[...north].reverse().filter(p=>p[1]>anchor[1]),anchor]:null;
+ }
+ return null;
+}
+
+export function gumiStationLead(latest,eastbound){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const track=latest.tracks[eastbound?226:225];
+ if(track?.[29]?.join()!==(eastbound?'128.26615,36.154281':'128.266163,36.154325'))return null;
+ const anchor=stationTrackProjection([128.346237,36.127331],track[10],track[11],180)?.point;
+ return anchor?{track:track.slice(7,30).reverse(),anchor,stop:19}:null;
+}
+
+export function busanTerminalLead(latest){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const track=latest.tracks[334],start=track?.findIndex(point=>point.join()==='129.047981,35.126323');
+ if(!(start>=0))return null;
+ const end=track.findIndex((point,i)=>i>start&&point[1]<35.120745);
+ const anchor=end>start&&stationTrackProjection([129.044823,35.120745],track[end-1],track[end],220)?.point;
+ return anchor?[...track.slice(start,end),anchor]:null;
 }
