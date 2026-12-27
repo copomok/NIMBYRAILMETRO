@@ -145,6 +145,25 @@ export function suncheonByeollyangPath(latest){
 // The saved Jeolla running tracks bend through Gui before the depot spur.
 // Use the right-hand track in each direction and keep the sampled shape
 // through the gaps between the exported polylines north of Gui.
+// The exported Jeonju–Unam running pair ends one lane apart at the
+// northern junction. Reattach that already-selected approach to the
+// overview main line with a short display-only taper.
+export function jeollaGuiOverviewJoin(latest){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const entry=[127.114471,35.747629],south=[127.118238,35.719988];
+ const a=[127.113723,35.742748],b=[127.115695,35.756576];
+ const has=(path,p,q)=>path.some((v,i)=>i&&v.join()===q.join()&&path[i-1].join()===p.join());
+ if(!has(latest.tracks[881]||[],entry,south)&&!has(latest.tracks[881]||[],south,entry))return null;
+ if(!latest.tracks.some(path=>has(path,a,b)||has(path,b,a)))return null;
+ const end=a.map((v,i)=>v+(b[i]-v)*.38);
+ const before=entry.map((v,i)=>v+(entry[i]-south[i])*.003);
+ const after=end.map((v,i)=>v-(b[i]-a[i])*.008);
+ return [entry,...[.25,.5,.75].map(t=>{
+  const u=1-t;
+  return entry.map((v,i)=>u**3*v+3*u*u*t*before[i]+3*u*t*t*after[i]+t**3*end[i]);
+ }),end];
+}
+
 export function jeollaGuiApproach(latest,southbound,betweenJeonjuAndUnam){
  if(latest?.source?.sha256!==suncheonSave)return null;
  const tracks=latest.tracks;
@@ -420,7 +439,18 @@ export function passengerConnectorTracks(geometry){
 // geometry / authored line shapes are selection hints, never drawing input.
 // Only explicitly suppressed parallel track may be tapered onto its visible
 // representative; all underlying route and source geometry stays unchanged.
-export function sourceRailOverview(source,{preferred=[],guides=[],required=[],families=new Map(),hubs=[]}={}){
+// The saved east–west corridor through Pyeongtaek is not used by
+// Railrink's passenger services. Match the reviewed export rows by endpoints.
+const pyeongtaekLocalRail=new Set([
+ '127.083168,36.989409|127.085954,36.990993',
+ '127.085954,36.990993|127.1141,36.990407',
+ '127.085954,36.990993|127.087012,36.9916',
+ '127.044958,36.960131|127.083226,36.989386',
+ '127.062548,36.966278|127.087051,36.99162',
+ '127.087081,36.991583|127.098461,36.992626',
+]);
+
+export function sourceRailOverview(source,{preferred=[],guides=[],required=[],families=new Map(),hubs=[],hideLocalRail=false}={}){
  const id=point=>point.join(',');
  const edgeId=(a,b)=>[id(a),id(b)].sort().join('|');
  const metric=([lon,lat])=>[lon*89000,lat*111000];
@@ -442,7 +472,8 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    edges.push({a,b,ma,mb,vec,d,unit:vec.map(x=>x/d),k,index,families:families.get(index)});total+=d;
   }
   return {index,points,edges,score,total,force};
- }).filter(row=>row.total>0);
+ }).filter(row=>row.total>0&&(!hideLocalRail||row.force||row.score>0||families.has(row.index)||
+  !pyeongtaekLocalRail.has(edgeId(row.points[0],row.points.at(-1)))));
  const byIndex=new Map(rows.map(row=>[row.index,row]));
  const selected=new Set(rows.filter(row=>row.score>0||row.force||families.has(row.index)).map(row=>row.index));
  // Index existing coordinates in metres. Samples are for selection/coverage
@@ -493,7 +524,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    if(best)selected.add(best.index);
   }
  }
- if(!selected.size){const paths=railDisplayStroke(source);return {paths,sourcePaths:paths,joins:[],snap:coord=>coord,snapStation:coord=>coord};}
+ if(!selected.size&&rows.length)for(const row of rows)selected.add(row.index);
  // Restore entire significant connected approaches from the original map,
  // rather than clipping them at train stops. Only exact shared source
  // vertices are used here; geometric proximity is not a connection.
@@ -582,7 +613,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   const spine=[],primary=[];
   let stationAnchor=null;
   for(const corridor of hub.corridors||[]){
-   if(corridor.lanes.length<3)continue;
+   if(corridor.lanes.length<(hub.minLanes??3))continue;
    const lane=corridor.lanes.filter(lane=>lane.source?.length===2).sort((a,b)=>
     distance(metric(a.center),center)-distance(metric(b.center),center))[0];
    if(!lane)continue;
@@ -592,6 +623,8 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    const candidates=new Set();
    for(const lane of corridor.lanes)if(lane.source?.length===2)
     for(const row of sourceRowsByEdge.get(edgeId(...lane.source))||[])candidates.add(row);
+   const preferredKeys=new Set((hub.preferredSpine||[]).map(([a,b])=>edgeId(a,b)));
+   for(const k of preferredKeys)for(const row of sourceRowsByEdge.get(k)||[])candidates.add(row);
    let best=null;
    for(const row of candidates){
     const local=row.edges.filter(e=>Math.abs(dot(axis,e.unit))>.82&&projection(center,e).d<=radius&&
@@ -602,7 +635,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
     if(near>hub.tolerance)continue;
     const through=lo<-radius*.35&&hi>radius*.35;
     const score=hi-lo+(through?radius*.8:0)-near*1.8+Math.min(150,row.score/30)+
-     local.filter(e=>baselineEdges.has(e.k)).length*7;
+     local.filter(e=>baselineEdges.has(e.k)).length*7+(local.some(e=>preferredKeys.has(e.k))?radius*3:0);
     if(!best||score>best.score)best={local,score,near,lo,hi,row};
    }
    if(!best)continue;
@@ -612,6 +645,10 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    for(const e of best.row.edges)protectedKeys.add(e.k);
    const first=best.row.edges.indexOf(best.local[0]),last=best.row.edges.indexOf(best.local.at(-1));
    const section=best.row.edges.slice(Math.max(0,first-1),Math.min(best.row.edges.length,last+2)).filter(e=>baselineEdges.has(e.k)||Math.max(distance(center,e.ma),distance(center,e.mb))<=radius+400);
+   for(const k of preferredKeys){
+    const row=[...sourceRowsByEdge.get(k)||[]][0],edge=row?.edges.find(e=>e.k===k);
+    if(edge&&!section.some(e=>e.k===k))section.push(edge);
+   }
    for(const e of section){
     if(!spineKeys.has(e.k)){spineKeys.add(e.k);retained.set(e.k,e);}
     spine.push(e);
@@ -908,22 +945,29 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   if(degree.get(vertex)?.length!==1||joined.has(vertex)||!hiddenAt.has(vertex))continue;
   const incoming=incident[0],start=id(incoming.a)===vertex?incoming.a:incoming.b;
   const p=metric(start),hub=hubAreas.find(h=>distance(p,h.center)<=h.radius+100);
-  const cap=hub?450:120;
+  const cap=hub?450:300;
   const frontier=[{vertex,points:[start],length:0,edges:[]}],bestDistance=new Map([[vertex,0]]);
   let found=null;
   while(frontier.length){
    frontier.sort((a,b)=>a.length-b.length);
    const state=frontier.shift();
    if(state.vertex!==vertex&&degree.has(state.vertex)){
-    if(state.vertex!==id(incoming.a)&&state.vertex!==id(incoming.b)&&state.edges.some(e=>!hidden.has(e.k)&&!suppressed.has(e.k))){
+    const outlet=degree.get(state.vertex);
+    const diverges=outlet.some(edge=>Math.abs(dot(edge.unit,incoming.unit))<.94);
+    if(state.vertex!==id(incoming.a)&&state.vertex!==id(incoming.b)&&
+       (diverges||state.edges.some(e=>!hidden.has(e.k)&&!suppressed.has(e.k)))){
      found=state;break;
     }
     continue;
    }
-   if(state.edges.length>=7)continue;
+   if(state.edges.length>=10)continue;
    for(const e of hiddenAt.get(state.vertex)||[]){
     if(restoredKeys.has(e.k))continue;
     const next=id(e.a)===state.vertex?e.b:e.a,k=id(next),total=state.length+e.d;
+    const previous=state.points.at(-2)|| (id(incoming.a)===vertex?incoming.b:incoming.a);
+    const inVector=delta(metric(previous),metric(state.points.at(-1)));
+    const outVector=delta(metric(state.points.at(-1)),metric(next));
+    if(dot(inVector,outVector)<-.2*norm(inVector)*norm(outVector))continue;
     if(total>cap||total>=(bestDistance.get(k)??Infinity))continue;
     if(hub&&distance(metric(next),hub.center)>hub.radius+150)continue;
     bestDistance.set(k,total);
@@ -983,10 +1027,32 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   if(!best||best.d<1e-5)return coord;
   return {...coord,lon:best.e.a[0]+(best.e.b[0]-best.e.a[0])*best.t,lat:best.e.a[1]+(best.e.b[1]-best.e.a[1])*best.t};
  }
- function snapStation(coord,name){
-  if(!Number.isFinite(coord?.lon)||!Number.isFinite(coord?.lat))return coord;
+ const stationPositions=new Map();
+ function snapStation(coord,name,trackAnchor){
+  if(!Number.isFinite(coord?.lon)||!Number.isFinite(coord?.lat))return null;
   const point=stationAnchors.get(name)||stationAnchors.get(id([coord.lon,coord.lat]));
-  return point?{...coord,lon:point[0],lat:point[1]}:snap(coord);
+  const origin=point||(trackAnchor&&[trackAnchor.lon,trackAnchor.lat])||[coord.lon,coord.lat];
+  const order=JSON.stringify([name,coord.lon,coord.lat,origin]);
+  if(stationPositions.has(order))return stationPositions.get(order);
+  const p=metric(origin),station=metric([coord.lon,coord.lat]);
+  const candidates=displayIndex.near(p,370);
+  let best=null;
+  for(const edge of candidates){
+   const q=projection(p,edge);
+   if(q.d>370||distance(station,q.q)>420||best&&q.d>=best.d)continue;
+   best=q;
+  }
+  let result=null;
+  if(best){
+   const {e,t}=best;
+   const projected=stationTrackProjection(origin,e.a,e.b,400)?.point;
+   const located=projected?
+    ([e.a,e.b].find(endpoint=>length(metric(endpoint),metric(projected))<.001)||projected):
+    (t<.5?e.a:e.b);
+   result={...coord,lon:located[0],lat:located[1]};
+  }
+  stationPositions.set(order,result);
+  return result;
  }
  return {paths:displayPaths,snap,snapStation,joins,sourcePaths};
 }
