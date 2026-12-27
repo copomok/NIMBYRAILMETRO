@@ -420,7 +420,7 @@ export function passengerConnectorTracks(geometry){
 // geometry / authored line shapes are selection hints, never drawing input.
 // No disconnected fragments are joined; every output edge is an original
 // edge (including the pre-existing reviewed display repairs).
-export function sourceRailOverview(source,{preferred=[],guides=[],required=[],families=new Map()}={}){
+export function sourceRailOverview(source,{preferred=[],guides=[],required=[],families=new Map(),hubs=[]}={}){
  const id=point=>point.join(',');
  const edgeId=(a,b)=>[id(a),id(b)].sort().join('|');
  const metric=([lon,lat])=>[lon*89000,lat*111000];
@@ -563,6 +563,121 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   }
   flush();
  }
+ // A large station is an ordinary stop on an overview map. Choose an
+ // existing full running corridor (not an inferred platform connection)
+ // through each locally distinct axis. Only replace covered platform lanes
+ // within that station's envelope; all interstation geometry is unchanged.
+ const hubAreas=[];
+ const baselineEdges=new Set(paths.flatMap(path=>path.slice(1).map((b,i)=>edgeId(path[i],b))));
+ const sourceRowsByEdge=new Map();
+ for(const row of rows)for(const e of row.edges){
+  if(!sourceRowsByEdge.has(e.k))sourceRowsByEdge.set(e.k,new Set());
+  sourceRowsByEdge.get(e.k).add(row);
+ }
+ const retained=new Map(),spineKeys=new Set(),protectedKeys=new Set(),hidden=new Set();
+ for(const hub of hubs){
+  const center=metric([hub.coord.lon,hub.coord.lat]),radius=hub.radius;
+  const spine=[],primary=[];
+  for(const corridor of hub.corridors||[]){
+   if(corridor.lanes.length<3)continue;
+   const lane=corridor.lanes.filter(lane=>lane.source?.length===2).sort((a,b)=>
+    distance(metric(a.center),center)-distance(metric(b.center),center))[0];
+   if(!lane)continue;
+   const axisRaw=delta(metric(lane.source[0]),metric(lane.source[1])),axisLength=norm(axisRaw);
+   if(!axisLength)continue;
+   const axis=axisRaw.map(x=>x/axisLength);
+   const candidates=new Set();
+   for(const lane of corridor.lanes)if(lane.source?.length===2)
+    for(const row of sourceRowsByEdge.get(edgeId(...lane.source))||[])candidates.add(row);
+   let best=null;
+   for(const row of candidates){
+    const local=row.edges.filter(e=>Math.abs(dot(axis,e.unit))>.82&&projection(center,e).d<=radius&&
+     (distance(center,e.ma)<=radius+250||distance(center,e.mb)<=radius+250||baselineEdges.has(e.k)));
+    if(!local.length)continue;
+    const offsets=local.flatMap(e=>[dot(delta(center,e.ma),axis),dot(delta(center,e.mb),axis)]).map(v=>Math.max(-radius,Math.min(radius,v)));
+    const lo=Math.min(...offsets),hi=Math.max(...offsets),near=Math.min(...local.map(e=>projection(center,e).d));
+    if(near>hub.tolerance)continue;
+    const through=lo<-radius*.35&&hi>radius*.35;
+    const score=hi-lo+(through?radius*.8:0)-near*1.8+Math.min(150,row.score/30)+
+     local.filter(e=>baselineEdges.has(e.k)).length*7;
+    if(!best||score>best.score)best={local,score,near,lo,hi,row};
+   }
+   if(!best)continue;
+   // Keep the selected source path continuous, including its own curved
+   // boundary approaches. Protect the rest of that path if already shown.
+   // Never splice a gap or invent a station chord.
+   for(const e of best.row.edges)protectedKeys.add(e.k);
+   const first=best.row.edges.indexOf(best.local[0]),last=best.row.edges.indexOf(best.local.at(-1));
+   const section=best.row.edges.slice(Math.max(0,first-1),Math.min(best.row.edges.length,last+2)).filter(e=>baselineEdges.has(e.k)||Math.max(distance(center,e.ma),distance(center,e.mb))<=radius+400);
+   for(const e of section){
+    if(!spineKeys.has(e.k)){spineKeys.add(e.k);retained.set(e.k,e);}
+    spine.push(e);
+   }
+   primary.push(...section);
+  }
+  if(!spine.length)continue;
+  hubAreas.push({center,radius,tolerance:hub.tolerance,spine:primary});
+  const localIndex=indexEdges(120);
+  for(const e of spine)localIndex.add(e);
+  for(const path of paths)for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i],k=edgeId(a,b);
+   if(spineKeys.has(k)||protectedKeys.has(k)||hidden.has(k))continue;
+   const ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
+   if(d<1e-6||distance(center,ma)>radius||distance(center,mb)>radius)continue;
+   const unit=vec.map(x=>x/d),n=Math.max(2,Math.ceil(d/24));
+   let covered=true;
+   for(let j=0;j<=n;j++){
+    const p=ma.map((x,k)=>x+vec[k]*j/n);
+    if(![...localIndex.near(p,hub.tolerance)].some(e=>Math.abs(dot(unit,e.unit))>.94&&projection(p,e).d<=hub.tolerance)){
+     covered=false;break;
+    }
+   }
+   if(covered)hidden.add(k);
+  }
+ }
+ let displayPaths=paths,displayIndex=drawn;
+ if(hubAreas.length){
+  const kept=[];
+  for(const path of paths){
+   let part=[];
+   const flush=()=>{if(part.length>1)kept.push(part);part=[];};
+   for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i],k=edgeId(a,b);
+    if(hidden.has(k)&&!spineKeys.has(k)&&!protectedKeys.has(k)){flush();continue;}
+    if(!part.length)part.push(a);
+    part.push(b);retained.delete(k);
+   }
+   flush();
+  }
+  displayPaths=railDisplayStroke([...kept,...[...retained.values()].map(e=>[e.a,e.b])]);
+  // Remove small, already detached station-yard fragments that are entirely
+  // within a proven running corridor. Do not remove a through connection,
+  // reviewed repair, or any fragment reaching out of the station area.
+  const incident=new Map();
+  for(let i=0;i<displayPaths.length;i++)for(const v of new Set(displayPaths[i].map(id))){
+   if(!incident.has(v))incident.set(v,new Set());incident.get(v).add(i);
+  }
+  const seen=new Set(),discard=new Set();
+  for(let i=0;i<displayPaths.length;i++){
+   if(seen.has(i))continue;
+   const group=[i];seen.add(i);
+   for(let j=0;j<group.length;j++)for(const p of displayPaths[group[j]])
+    for(const k of incident.get(id(p))||[])if(!seen.has(k)){seen.add(k);group.push(k);}
+   const fragments=group.map(k=>displayPaths[k]),points=fragments.flat();
+   if(fragments.some(path=>path.slice(1).some((b,j)=>spineKeys.has(edgeId(path[j],b))||mandatory.has(edgeId(path[j],b)))))continue;
+   const total=fragments.reduce((sum,path)=>sum+path.slice(1).reduce((n,b,j)=>n+distance(metric(path[j]),metric(b)),0),0);
+   if(total>350)continue;
+   const hubs=hubAreas.filter(h=>points.every(p=>distance(h.center,metric(p))<=h.radius*.9));
+   if(hubs.some(h=>points.every(p=>h.spine.some(e=>projection(metric(p),e).d<=Math.min(100,h.tolerance)))))
+    for(const k of group)discard.add(k);
+  }
+  displayPaths=displayPaths.filter((_,i)=>!discard.has(i));
+  displayIndex=indexEdges(120);
+  for(const path of displayPaths)for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i],ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
+   if(d>1e-6)displayIndex.add({a,b,ma,mb,vec,d,unit:vec.map(x=>x/d)});
+  }
+ }
  // Only marker/label painting is projected. Coordinates used for train
  // operations, station lookup and the original rail graph never change.
  function snap(coord,heading=coord?.heading){
@@ -570,7 +685,14 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   const p=metric([coord.lon,coord.lat]);
   const u=Number.isFinite(heading)?[Math.cos(heading*Math.PI/180),-Math.sin(heading*Math.PI/180)]:null;
   let best=null;
-  for(const e of drawn.near(p,tolerance)){
+  const hub=hubAreas.filter(h=>distance(p,h.center)<=h.radius).sort((a,b)=>distance(p,a.center)-distance(p,b.center))[0];
+  const limit=hub?.tolerance||tolerance;
+  for(const e of (hub?hub.spine:displayIndex.near(p,limit))){
+   if(u&&Math.abs(dot(u,e.unit))<.95)continue;
+   const q=projection(p,e);
+   if(q.d<=limit&&(!best||q.d<best.d))best=q;
+  }
+  if(!best&&hub)for(const e of displayIndex.near(p,tolerance)){
    if(u&&Math.abs(dot(u,e.unit))<.95)continue;
    const q=projection(p,e);
    if(q.d<=tolerance&&(!best||q.d<best.d))best=q;
@@ -578,5 +700,5 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   if(!best||best.d<1e-5)return coord;
   return {...coord,lon:best.e.a[0]+(best.e.b[0]-best.e.a[0])*best.t,lat:best.e.a[1]+(best.e.b[1]-best.e.a[1])*best.t};
  }
- return {paths,snap};
+ return {paths:displayPaths,snap};
 }
