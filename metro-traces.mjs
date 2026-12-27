@@ -1,3 +1,5 @@
+import { sharedPreviewApproximations, sharedPreviewSource } from "./shared-preview-approximations.mjs";
+
 // 표시 전용. 역간 승객 경로와 무관하며 원본 선로에는 연결을 쓰지 않는다.
 // 저장 좌표의 근사 미터 단위로 각도와 거리 제한을 계산한다.
 const vector = (a,b) => [(b[0]-a[0])*88000, (b[1]-a[1])*111000];
@@ -475,6 +477,51 @@ function recoveredSameSaveTrace(geometry,keys,verified,start,end,mapSource) {
   return points.map(p=>({node:{p}}));
 }
 
+// Older shared tracks and endpoint-guided interpolation are DISPLAY ONLY.
+// Keep matched=false and the entire path in gaps; never feed these into the track graph.
+function displayApproximation(geometry,a,b,keys,start,end,mapSource) {
+  if (mapSource!=="9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530") return;
+  const same=(u,v)=>u[0]===v[0]&&u[1]===v[1];
+  let source, meta;
+  const data=sharedPreviewApproximations[a+"–"+b];
+  if (data && keys.length===data.lines.length &&
+      data.lines.every(name=>keys.includes(JSON.stringify([name,a,b]))) &&
+      dist(start,data.stationXY[0])<10 && dist(end,data.stationXY[1])<10) {
+    source=data.points;
+    if(dist(start,source[0])>50||dist(end,source.at(-1))>50)return;
+    meta={kind:"shared-preview",date:sharedPreviewSource.date,sourceSha256:sharedPreviewSource.sha256};
+  } else if(a==="국사봉"&&b==="봉천"&&keys.length===1&&keys[0]===JSON.stringify(["안산안양선",a,b])) {
+    // Current source endpoint fragments are present, but continuity is unknown.
+    // A short tangent continuation and a single smooth display curve between
+    // the actual fragments avoid inventing a physical connection or platform.
+    const x=[126.938076,37.497392],y=[126.948733,37.494232];
+    const z=[126.945761,37.489797],t=[126.946178,37.488809],u=[126.946609,37.487787],v=[126.946752,37.485813];
+    const contains=(p,cs)=>cs.every(c=>p.some(q=>same(c,q)));
+    if(!geometry.some(p=>contains(p,[x,y]))||!geometry.some(p=>contains(p,[z,t,u,v])))return;
+    const project=(p,x,y)=>{
+      const d=vector(x,y),f=dot(vector(x,p),d)/dot(d,d);
+      return f>0&&f<1?blend(x,y,f):undefined;
+    };
+    const entry=project(start,x,y),exit=project(end,u,v);
+    if(!entry||!exit||dist(start,entry)>15||dist(end,exit)>10)return;
+    const forward=blend(entry,y,Math.min(.2,40/dist(entry,y)));
+    source=[entry,forward,...bridge(forward,z,entry,t),t,u,exit];
+    meta={kind:"endpoint-interpolation",sourceSha256:mapSource};
+  } else return;
+  // Taper station-centre alignment over 120 m; no abrupt perpendicular jump at the stop.
+  const lengths=[0];
+  for(let i=1;i<source.length;i++)lengths.push(lengths[i-1]+dist(source[i-1],source[i]));
+  const total=lengths.at(-1),direct=dist(start,end);
+  if(total<.9*direct||total>1.9*direct||source.length<3)return;
+  const span=Math.min(120,total/3),sa=vector(source[0],start),sb=vector(source.at(-1),end);
+  const points=source.map((p,i)=>{
+    const w=Math.max(0,1-lengths[i]/span),r=Math.max(0,1-(total-lengths[i])/span);
+    return [p[0]+(w*sa[0]+r*sb[0])/88000,p[1]+(w*sa[1]+r*sb[1])/111000];
+  });
+  points[0]=start;points[points.length-1]=end;
+  return {points,meta};
+}
+
 export function metroTraces(geometry, stations, lines, verified, shapes, rails, mapSource) {
   const nearby = trackGraph(geometry, stations), result = [];
   const xy = n => stations[n].game?.xy ?? stations[n].xy;
@@ -554,7 +601,11 @@ export function metroTraces(geometry, stations, lines, verified, shapes, rails, 
       points.push(...bridge(points[i],to,before,after));
       gaps.push([i,points.length-1]);
     }
-    if (chain) {
+    const approx=!chain&&displayApproximation(geometry,a,b,keys,start,end,mapSource);
+    if (approx) {
+      points.splice(0,points.length,...approx.points);
+      gaps.push([0,points.length-1]);
+    } else if (chain) {
       chain.forEach(({node,gap},i)=>{
         if (!i || gap) fill(node.p,chain[i+1]?.node.p);
         else points.push(node.p);
@@ -562,7 +613,7 @@ export function metroTraces(geometry, stations, lines, verified, shapes, rails, 
     }
     fill(end,next && xy(next));
     // 역명 정렬로 구간 방향이 뒤집혀도 병행 노선의 좌우 순서는 유지한다.
-    result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
+    result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length,...(approx ? {approximation:approx.meta} : {})});
   }
   const aligned=alignTracks(result,lines,xy,nearby,verified);
   if (rails) applyCorridors(aligned,rails);

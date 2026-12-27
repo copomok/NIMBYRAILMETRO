@@ -1369,3 +1369,22 @@ test("전남선 나산–함평은 동일 저장본의 접속과 나산 공유 �
   const len=edge.points.slice(a+1,b+1).reduce((sum,p,i)=>sum+near(p,edge.points[a+i]),0);
   assert.ok(len>9960&&len<9975);
 });
+
+test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보간하고 원본 매칭으로 승격하지 않는다",()=>{
+  const approx=tracks.traces.filter(e=>e.approximation);
+  assert.equal(approx.length,12);
+  assert.equal(approx.filter(e=>e.approximation.kind==="shared-preview").length,11);
+  assert.equal(approx.filter(e=>e.approximation.kind==="endpoint-interpolation").length,1);
+  const distance=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  for(const e of approx){
+    assert.equal(e.matched,false,e.a+"–"+e.b);
+    assert.deepEqual(e.gaps,[[0,e.points.length-1]]);
+    assert.ok(e.points.length>=5);
+    const len=e.points.slice(1).reduce((sum,p,i)=>sum+distance(p,e.points[i]),0);
+    assert.ok(len>=distance(e.points[0],e.points.at(-1))*.999);
+    assert.ok(len<distance(e.points[0],e.points.at(-1))*1.9);
+    assert.ok(e.points.every(p=>p.every(Number.isFinite)));
+  }
+  assert.equal(approx.find(e=>e.a==="성도아파트").verified,0);
+  assert.equal(approx.find(e=>e.a==="국사봉").approximation.kind,"endpoint-interpolation");
+});
