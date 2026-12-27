@@ -1181,6 +1181,7 @@ test("신부 진입선, 노량진 분기와 용산 곡선을 계통별로 선택
   const route=(a,b,line)=>tracks.traces.find(e=>e.a===a&&e.b===b&&e.names.includes(line)).points;
   const has=(path,x,y)=>path.some(([u,v])=>x===u&&y===v);
   const sinbu=route("신부","천안","경부선"),west=route("쌍용","천안","경부선");
+  assert.ok(has(sinbu,127.158199,36.821466)&&has(sinbu,127.157397,36.820619));
   assert.deepEqual(sinbu.at(-9),west.at(-9));
   const local=route("노량진","영등포중앙","신강서선");
   const b=route("구로","서울","GTX-B"), c=route("남목동","서울","GTX-C");
@@ -1196,4 +1197,194 @@ test("신부 진입선, 노량진 분기와 용산 곡선을 계통별로 선택
     assert.ok(has(path,126.97351,37.537432)&&has(path,126.979608,37.535061));
     assert.ok(path.every(([x,y])=>x<126.98||x>127.0||y<37.545));
   }
+});
+
+test("대형역 승강장 표시는 메트로 시간표의 방면과 저장본 접근선을 함께 사용",()=>{
+  const names=new Set();
+  for(const edge of tracks.traces)for(const [end,anchor] of (edge.stationTrackAnchors||[]).entries()){
+    if(!anchor)continue;
+    const station=end?edge.b:edge.a;
+    const gap=edge.gaps.find(([a,b])=>end?b===edge.points.length-1:a===0);
+    assert.ok(edge.matched&&gap);
+    assert.ok(anchor.every(Number.isFinite));
+    const guide=data.stations[station].metroGuide;
+    assert.ok(Object.keys(guide).length,station);
+    names.add(station);
+  }
+  for(const name of ["수원","한강로","광주","대전","부산","천안","구미"])
+    assert.ok(names.has(name),name);
+});
+
+test("개봉서정선 서정–진목은 검증된 원본 남쪽 우회 선로만 사용한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="서정"&&e.b==="진목"&&e.names.includes("개봉서정선"));
+  assert.ok(edge?.matched&&edge.verified);
+  assert.ok(edge.points.some(p=>p[0]===127.142163&&p[1]===37.07218));
+  assert.equal(edge.gaps.length,2);
+  const last=edge.points.length-1;
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],last);
+  // 플랫폼 중심에서 원본 선로까지의 두 끝 연결 외 임의 중간 연결은 금지.
+  assert.ok(edge.gaps[0][1]<edge.gaps[1][0]);
+});
+
+test("남북선 면목–중랑은 하나의 원본 경로의 수선 발 사이를 사용한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="면목"&&e.b==="중랑"&&e.names.includes("남북선"));
+  assert.ok(edge?.matched&&edge.verified);
+  assert.ok(edge.points.some(p=>p[0]===127.098319&&p[1]===37.592927));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+  assert.ok(edge.gaps[0][1]<edge.gaps[1][0]);
+  const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  assert.ok(near(edge.points[0],edge.points[edge.gaps[0][1]])<20);
+  assert.ok(near(edge.points.at(-1),edge.points[edge.gaps[1][0]])<20);
+});
+
+test("고남-합덕 통근 서산–승산은 최신 원본의 북쪽 우회 선로를 사용한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="서산"&&e.b==="승산"&&e.names.includes("고남-합덕 통근"));
+  assert.ok(edge?.matched&&edge.verified);
+  for(const [x,y] of [[126.454987,36.785928],[126.488909,36.861052],[126.506542,36.882049]])
+    assert.ok(edge.points.some(p=>p[0]===x&&p[1]===y));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+  assert.ok(edge.gaps[0][1]<edge.gaps[1][0]);
+  const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  assert.ok(near(edge.points[0],edge.points[edge.gaps[0][1]])<60);
+  assert.ok(near(edge.points.at(-1),edge.points[edge.gaps[1][0]])<35);
+});
+
+test("서산의 승산·태안 방면은 같은 원본 선로 진입점을 공유한다",()=>{
+  const east=tracks.traces.find(e=>e.a==="서산"&&e.b==="승산"&&e.names.includes("고남-합덕 통근"));
+  const west=tracks.traces.find(e=>e.a==="서산"&&e.b==="태안"&&e.names.includes("고남-합덕 통근"));
+  assert.ok(east?.matched&&west?.matched&&east.verified&&west.verified);
+  assert.deepEqual(east.points[east.gaps[0][1]],west.points[west.gaps[0][1]]);
+  assert.ok(west.points.some(p=>p[0]===126.410402&&p[1]===36.770561));
+});
+
+test("동일 저장본 초기 추출에서 누락된 고달–수지 및 새솔–원시 선형을 복원한다",()=>{
+  for(const [a,b,line,anchor,limits] of [
+    ["고달","수지","광주남원선",[127.355571,35.322782],[5,75]],
+    ["새솔","원시","안산안양선",[126.814386,37.287757],[2,20]]
+  ]) {
+    const edge=tracks.traces.find(e=>e.a===a&&e.b===b&&e.names.includes(line));
+    assert.ok(edge?.matched&&edge.verified);
+    assert.ok(edge.points.some(p=>p[0]===anchor[0]&&p[1]===anchor[1]));
+    assert.equal(edge.gaps.length,2);
+    assert.equal(edge.gaps[0][0],0);
+    assert.equal(edge.gaps[1][1],edge.points.length-1);
+    assert.ok(edge.gaps[0][1]<edge.gaps[1][0]);
+    const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+    assert.ok(near(edge.points[0],edge.points[edge.gaps[0][1]])<=limits[0]);
+    assert.ok(near(edge.points.at(-1),edge.points[edge.gaps[1][0]])<=limits[1]);
+  }
+});
+
+test("강서선 장기노오지–풍무는 같은 원본 분기 좌표를 이용한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="장기노오지"&&e.b==="풍무"&&e.names.includes("강서선"));
+  assert.ok(edge?.matched&&edge.verified);
+  for(const [x,y] of [[126.736241,37.576604],[126.721264,37.578353]])
+    assert.ok(edge.points.some(p=>p[0]===x&&p[1]===y));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+});
+test("당진–합덕 두 계통의 공용 본선은 실제 원본 접속으로 이어진다",()=>{
+  for(const l of ["경부선","고남-합덕 통근"]) {
+    const edge=tracks.traces.find(e=>e.a==="당진"&&e.b==="합덕"&&e.names.includes(l));
+    assert.ok(edge?.matched&&edge.verified);
+    for(const [x,y] of [[126.735217,36.862822],[126.759283,36.802914]])
+      assert.ok(edge.points.some(p=>p[0]===x&&p[1]===y));
+    assert.equal(edge.gaps.length,2);
+    assert.equal(edge.gaps[0][0],0);
+    assert.equal(edge.gaps[1][1],edge.points.length-1);
+  }
+});
+test("서울대–서울대남부의 같은 저장본 원본 곡선을 복원한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="서울대"&&e.b==="서울대남부"&&e.names.includes("안산안양선"));
+  assert.ok(edge?.matched&&edge.verified);
+  assert.ok(edge.points.some(p=>p[0]===126.949876&&p[1]===37.454703));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+  const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  assert.ok(near(edge.points[0],edge.points[edge.gaps[0][1]])<5);
+  assert.ok(near(edge.points.at(-1),edge.points[edge.gaps[1][0]])<5);
+});
+
+test("장기노오지의 김포공항·풍무 방면은 같은 원본 진입점을 공유한다",()=>{
+  const east=tracks.traces.find(e=>e.a==="김포공항"&&e.b==="장기노오지"&&e.names.includes("강서선"));
+  const west=tracks.traces.find(e=>e.a==="장기노오지"&&e.b==="풍무"&&e.names.includes("강서선"));
+  assert.ok(east?.matched&&west?.matched);
+  assert.deepEqual(east.points[east.gaps.at(-1)[0]],west.points[west.gaps[0][1]]);
+});
+
+test("수원외곽순환선 고색–호매실은 원본 선분 안의 정확한 분기점에서 역행 없이 연결한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="고색"&&e.b==="호매실"&&e.names.includes("수원외곽순환선"));
+  assert.ok(edge?.matched&&edge.verified);
+  for(const [x,y] of [[126.970111,37.248088],[126.95875,37.246125],[126.948498,37.261769]])
+    assert.ok(edge.points.some(p=>p[0]===x&&p[1]===y));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+  const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  const a=edge.gaps[0][1],b=edge.gaps[1][0];
+  assert.ok(near(edge.points[0],edge.points[a])<5);
+  assert.ok(near(edge.points.at(-1),edge.points[b])<5);
+  assert.equal(edge.points.slice(a,b+1).some(p=>p[0]===126.98131&&p[1]===37.250805),false);
+  const len=edge.points.slice(a+1,b+1).reduce((sum,p,i)=>sum+near(p,edge.points[a+i]),0);
+  assert.ok(len>4780&&len<4800);
+});
+
+test("전남선 계림–나산은 동일 저장본의 두 정확 접속점을 통과한다",()=>{
+  const edge=tracks.traces.find(e=>e.a==="계림"&&e.b==="나산"&&e.names.includes("전남선"));
+  assert.ok(edge?.matched&&edge.verified);
+  for(const [x,y] of [[126.67331,35.101863],[126.632437,35.111637]])
+    assert.ok(edge.points.some(p=>p[0]===x&&p[1]===y));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+  const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  const a=edge.gaps[0][1],b=edge.gaps[1][0];
+  assert.ok(near(edge.points[0],edge.points[a])<7);
+  assert.ok(near(edge.points.at(-1),edge.points[b])<2);
+  const len=edge.points.slice(a+1,b+1).reduce((sum,p,i)=>sum+near(p,edge.points[a+i]),0);
+  assert.ok(len>9090&&len<9110);
+});
+
+test("전남선 나산–함평은 동일 저장본의 접속과 나산 공유 진입점을 이용한다",()=>{
+  const east=tracks.traces.find(e=>e.a==="계림"&&e.b==="나산"&&e.names.includes("전남선"));
+  const edge=tracks.traces.find(e=>e.a==="나산"&&e.b==="함평"&&e.names.includes("전남선"));
+  assert.ok(east?.matched&&edge?.matched&&edge.verified);
+  for(const [x,y] of [[126.587497,35.11167],[126.572398,35.108548],[126.555546,35.103062],[126.516626,35.067672]])
+    assert.ok(edge.points.some(p=>p[0]===x&&p[1]===y));
+  assert.equal(edge.gaps.length,2);
+  assert.equal(edge.gaps[0][0],0);
+  assert.equal(edge.gaps[1][1],edge.points.length-1);
+  const near=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  const a=edge.gaps[0][1],b=edge.gaps[1][0];
+  assert.ok(near(edge.points[0],edge.points[a])<2);
+  assert.ok(near(edge.points.at(-1),edge.points[b])<5);
+  assert.ok(near(east.points[east.gaps[1][0]],edge.points[a])<.001);
+  const len=edge.points.slice(a+1,b+1).reduce((sum,p,i)=>sum+near(p,edge.points[a+i]),0);
+  assert.ok(len>9960&&len<9975);
+});
+
+test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보간하고 원본 매칭으로 승격하지 않는다",()=>{
+  const approx=tracks.traces.filter(e=>e.approximation);
+  assert.equal(approx.length,12);
+  assert.equal(approx.filter(e=>e.approximation.kind==="shared-preview").length,11);
+  assert.equal(approx.filter(e=>e.approximation.kind==="endpoint-interpolation").length,1);
+  const distance=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
+  for(const e of approx){
+    assert.equal(e.matched,false,e.a+"–"+e.b);
+    assert.deepEqual(e.gaps,[[0,e.points.length-1]]);
+    assert.ok(e.points.length>=5);
+    const len=e.points.slice(1).reduce((sum,p,i)=>sum+distance(p,e.points[i]),0);
+    assert.ok(len>=distance(e.points[0],e.points.at(-1))*.999);
+    assert.ok(len<distance(e.points[0],e.points.at(-1))*1.9);
+    assert.ok(e.points.every(p=>p.every(Number.isFinite)));
+  }
+  assert.equal(approx.find(e=>e.a==="성도아파트").verified,0);
+  assert.equal(approx.find(e=>e.a==="국사봉").approximation.kind,"endpoint-interpolation");
 });

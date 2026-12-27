@@ -1,3 +1,5 @@
+import { sharedPreviewApproximations, sharedPreviewSource } from "./shared-preview-approximations.mjs";
+
 // 표시 전용. 역간 승객 경로와 무관하며 원본 선로에는 연결을 쓰지 않는다.
 // 저장 좌표의 근사 미터 단위로 각도와 거리 제한을 계산한다.
 const vector = (a,b) => [(b[0]-a[0])*88000, (b[1]-a[1])*111000];
@@ -237,7 +239,290 @@ function partialConnection(start,end,nearby,excluded) {
   return result;
 }
 
-export function metroTraces(geometry, stations, lines, verified, shapes, rails) {
+// 개봉서정선 서정—진목은 실제 저장본의 남쪽 우회 선로를 이용한다.
+// 공유 지도는 독립 검증 자료이며, 아래 경로는 최신 저장본의 정확한 연속 좌표만 사용한다.
+// 기준 접속점 또는 운행 계통이 달라지면 보정을 적용하지 않는다.
+function verifiedSeojeongJinmok(geometry, keys, verified, start, end) {
+  const key=JSON.stringify(["개봉서정선","서정","진목"]);
+  if(keys.length!==1 || keys[0]!==key || !verified.has(key))return;
+  const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+  const origin=[127.055854,37.066393], junction=[127.056365,37.066302],
+    destination=[127.130596,37.099667];
+  const source=geometry.find(p=>same(p[0],[126.788589,37.448926]) &&
+    same(p.at(-1),[127.129163,37.102969]));
+  const connector=geometry.some(p=>p.some((x,i)=>i>0 &&
+    ((same(p[i-1],origin)&&same(x,junction))||(same(p[i-1],junction)&&same(x,origin)))));
+  if(!source || !connector || dist(start,origin)>200 || dist(end,destination)>200)return;
+  const first=source.findIndex(p=>same(p,junction)),
+    last=source.findIndex((p,i)=>i>first&&same(p,destination));
+  if(first<0||last<=first)return;
+  const points=[origin,...source.slice(first,last+1)].filter((p,i,list)=>!i||!same(p,list[i-1]));
+  const routeLength=points.slice(1).reduce((sum,p,i)=>sum+dist(points[i],p),0);
+  if(!points.some(p=>same(p,[127.142163,37.07218])) ||
+    routeLength<dist(start,end)*1.3 || routeLength>dist(start,end)*1.7)return;
+  return points.map(p=>({node:{p}}));
+}
+
+// 남북선 면목—중랑은 두 역의 수선 발이 하나의 연속 원본 선형 위에 있다.
+// 역 중심 자체를 선로 접속점으로 사용하거나 교차 선형을 연결하지 않는다.
+function verifiedMyeonmokJungnang(geometry,keys,verified,start,end) {
+  const key=JSON.stringify(["남북선","면목","중랑"]);
+  if(keys.length!==1 || keys[0]!==key || !verified.has(key))return;
+  const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+  const path=geometry.find(p=>same(p[0],[127.002967,37.559345])&&
+    same(p.at(-1),[127.101312,37.546042]));
+  if(!path)return;
+  function projection(point,a,b) {
+    const v=vector(a,b), to=vector(a,point), n=dot(v,v);
+    if(!n)return;
+    const t=dot(v,to)/n;
+    if(t<=0||t>=1)return;
+    const p=blend(a,b,t);
+    return dist(point,p)<=20?p:undefined;
+  }
+  const beg=path.findIndex((p,i)=>i+1<path.length&&
+    same(p,[127.095109,37.586337])&&same(path[i+1],[127.093253,37.583273]));
+  const fin=path.findIndex((p,i)=>i+1<path.length&&
+    same(p,[127.081387,37.596748])&&same(path[i+1],[127.08789,37.596529]));
+  if(beg<0||fin<0||beg<=fin)return;
+  const a=projection(start,path[beg],path[beg+1]), b=projection(end,path[fin],path[fin+1]);
+  if(!a||!b)return;
+  const points=[a,...path.slice(fin+1,beg+1).reverse(),b]
+    .filter((p,i,list)=>!i||!same(p,list[i-1]));
+  const routeLength=points.slice(1).reduce((sum,p,i)=>sum+dist(points[i],p),0);
+  if(!points.some(p=>same(p,[127.098319,37.592927])) ||
+    routeLength<dist(start,end)*1.3 || routeLength>dist(start,end)*1.6)return;
+  return points.map(p=>({node:{p}}));
+}
+
+// 고남-합덕 통근 서산—승산: 공유본에서 확인한 북쪽 우회와 일치하는
+// 최신 저장본의 단일 연속 선형. 역 중심과 원본의 연결은 표시용 끝단만 허용한다.
+function verifiedSeosanSeungsan(geometry,keys,verified,start,end) {
+  const key=JSON.stringify(["고남-합덕 통근","서산","승산"]);
+  if(keys.length!==1 || keys[0]!==key || !verified.has(key))return;
+  const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+  const path=geometry.find(p=>same(p[0],[126.546294,36.880587])&&
+    same(p.at(-1),[126.454567,36.78566]));
+  if(!path)return;
+  const junction=[126.454987,36.785928];
+  const approach=geometry.find(p=>same(p[0],junction)&&same(p.at(-1),[126.306401,36.746817]));
+  if(!approach)return;
+  const begin=path.findIndex(p=>same(p,junction));
+  const tail=approach.findIndex((p,i)=>i+1<approach.length&&same(p,junction)&&
+    same(approach[i+1],[126.410402,36.770561]));
+  if(tail<0)return;
+  const vectorToTaean=vector(approach[tail],approach[tail+1]);
+  const entryT=dot(vector(approach[tail],start),vectorToTaean)/dot(vectorToTaean,vectorToTaean);
+  if(entryT<=0||entryT>=1)return;
+  const entry=blend(approach[tail],approach[tail+1],entryT);
+  if(dist(start,entry)>60)return;
+  const last=path.findIndex((p,i)=>i+1<path.length&&same(p,[126.546294,36.880587])&&
+    same(path[i+1],[126.506542,36.882049]));
+  if(last<0||begin<=last)return;
+  const a=path[last],b=path[last+1],v=vector(a,b);
+  const t=dot(vector(a,end),v)/dot(v,v);
+  if(t<=0||t>=1)return;
+  const projection=blend(a,b,t);
+  if(dist(end,projection)>35)return;
+  const points=[entry,...path.slice(last+1,begin+1).reverse(),projection]
+    .filter((p,i,list)=>!i||!same(p,list[i-1]));
+  const routeLength=points.slice(1).reduce((sum,p,i)=>sum+dist(points[i],p),0);
+  if(!points.some(p=>same(p,[126.488909,36.861052]))||
+    routeLength<dist(start,end)*1.15||routeLength>dist(start,end)*1.25)return;
+  return points.map(p=>({node:{p}}));
+}
+
+// 두 역을 지나는 동일 원본의 연속 선형만 사용한다. 분기 연결은 정확히
+// 같은 좌표에서 맞닿아 있는 현 저장본의 두 선형에 한정한다.
+function verifiedCurrentPair(geometry,keys,verified,start,end) {
+  if(!keys.every(k=>verified.has(k)))return;
+  const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+  const has=(p,coords)=>{
+    const unique=p.filter((v,i)=>!i||!same(v,p[i-1]));
+    const includes=run=>unique.some((_,i)=>run.every((v,j)=>unique[i+j]&&same(v,unique[i+j])));
+    return includes(coords)||includes([...coords].reverse());
+  };
+  const run=(path,limits,ratios)=>{
+    const project=(point,a,b,limit)=>{
+      const v=vector(a,b),t=dot(vector(a,point),v)/dot(v,v);
+      if(t<=0||t>=1)return;
+      const p=blend(a,b,t);
+      return dist(p,point)<=limit?p:undefined;
+    };
+    const a=project(start,path[0],path[1],limits[0]),
+      b=project(end,path.at(-2),path.at(-1),limits[1]);
+    if(!a||!b)return;
+    const points=[a,...path.slice(1,-1),b];
+    const len=points.slice(1).reduce((sum,p,i)=>sum+dist(points[i],p),0);
+    if(len<dist(start,end)*ratios[0]||len>dist(start,end)*ratios[1])return;
+    return points.map(p=>({node:{p}}));
+  };
+  if(keys.length===1&&keys[0]===JSON.stringify(["강서선","장기노오지","풍무"])) {
+    // 현 raw 975와 2367의 동일 분기 좌표. 선로 사이 근접 연결은 사용하지 않는다.
+    const junction=[126.736241,37.576604];
+    const a=[[126.755425,37.573815],junction], b=[junction,[126.721264,37.578353],[126.722107,37.604242]];
+    if(!geometry.some(p=>has(p,a))||!geometry.some(p=>has(p,b)))return;
+    return run([a[0],...b],[65,20],[1.25,1.35]);
+  }
+  if(keys.length===1&&keys[0]===JSON.stringify(["수원외곽순환선","고색","호매실"])) {
+    // 현 raw 2937의 긴 선분 내부에 raw 10058 끝점이 반올림 오차(0.09m)
+    // 이내로 닿는다. 공유본에서도 동일 접속점이 확인되었다. 역행 없이 잘라 쓴다.
+    const a=[126.98131,37.250805], b=[126.966992,37.247332], junction=[126.970111,37.248088];
+    const main=geometry.find(p=>has(p,[a,b,[126.954942,37.237924]]));
+    const branch=geometry.find(p=>same(p[0],[126.940425,37.289769])&&same(p.at(-1),junction)&&
+      has(p,[[126.949557,37.270412],[126.949257,37.268056],[126.949117,37.267009]]));
+    if(!main||!branch)return;
+    const v=vector(a,b),t=dot(vector(a,start),v)/dot(v,v),j=dot(vector(a,junction),v)/dot(v,v);
+    if(t<=0||j<=t||j>=1)return;
+    const entry=blend(a,b,t);
+    if(dist(start,entry)>5||dist(junction,blend(a,b,j))>.09)return;
+    const k=branch.findIndex((p,i)=>i+1<branch.length&&same(p,[126.949557,37.270412])&&same(branch[i+1],[126.949257,37.268056]));
+    if(k<0)return;
+    const x=branch[k+1],y=branch[k],w=vector(x,y),u=dot(vector(x,end),w)/dot(w,w);
+    if(u<=0||u>=1)return;
+    const exit=blend(x,y,u);
+    if(dist(exit,end)>5)return;
+    const points=[entry,...branch.slice(k+1).reverse(),exit]
+      .filter((p,i,list)=>!i||!same(p,list[i-1]));
+    const len=points.slice(1).reduce((sum,p,i)=>sum+dist(points[i],p),0);
+    if(len<dist(start,end)*1.35||len>dist(start,end)*1.5)return;
+    return points.map(p=>({node:{p}}));
+  }
+  if(keys.length===2&&["경부선","고남-합덕 통근"].every(l=>keys.includes(JSON.stringify([l,"당진","합덕"])))) {
+    // 현 raw 698/699의 공통 본선, 동일 좌표 접속. 승강장/방면을 판정하지 않는다.
+    const junction=[126.759283,36.802914];
+    const a=[[126.635984,36.883722],[126.704008,36.88161],[126.735217,36.862822],
+      [126.740944,36.834534],junction];
+    const b=[junction,[126.76303,36.79776]];
+    if(!geometry.some(p=>has(p,a))||!geometry.some(p=>has(p,b)))return;
+    return run([...a,b[1]],[15,15],[1.15,1.2]);
+  }
+}
+
+// 동일 저장 파일(9ef9...1530)의 2026-11-02 초기 추출(75be4c2, 5m 단순화)에서
+// 후속 추출 시 누락된 연속 경로를 복원한다. 구버전 공유 지도는 독립 형태 확인에만 사용했다.
+// 저장본 SHA, 운행 계통, 현재 원본에 남은 정확한 좌표 지문을 모두 확인한다.
+function recoveredSameSaveTrace(geometry,keys,verified,start,end,mapSource) {
+  if(mapSource!=="9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530"||
+    keys.length!==1||!verified.has(keys[0]))return;
+  const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+  const contains=(p,coords)=>coords.every(c=>p.some(q=>same(c,q)));
+  let path,limits,ratios;
+  if(keys[0]===JSON.stringify(["광주남원선","고달","수지"])) {
+    // 이전 raw path 1131. 현재 raw 1597에서 굽이 좌표 하나가 누락된 동일 선형.
+    if(!geometry.some(p=>same(p[0],[127.30252,35.281125])&&
+      same(p.at(-1),[127.373141,35.370493])&&
+      contains(p,[[127.324503,35.299098],[127.338766,35.310253],[127.355571,35.322782]])))return;
+    path=[[127.324503,35.299098],[127.338766,35.310253],
+      [127.355571,35.322782],[127.373737,35.344904]];
+    limits=[5,75]; ratios=[.98,1.05];
+  } else if(keys[0]===JSON.stringify(["안산안양선","새솔","원시"])) {
+    // 이전 raw path 5721. 현재 raw 9091/8643/8646에 남은 교차하지 않는 동일 지문.
+    if(!geometry.some(p=>contains(p,[[126.816292,37.286627],[126.814902,37.287587]]))||
+      !geometry.some(p=>contains(p,[[126.806808,37.287882],[126.803921,37.288011],
+        [126.795956,37.289658],[126.788057,37.291775],[126.783879,37.295907]]))||
+      !geometry.some(p=>contains(p,[[126.78826,37.305887],[126.790916,37.311441]])))return;
+    path=[[126.81809,37.285276],[126.815315,37.287361],[126.814902,37.287587],
+      [126.814386,37.287757],[126.813711,37.287863],[126.806808,37.287882],
+      [126.803921,37.288011],[126.795956,37.289658],[126.788057,37.291775],
+      [126.783879,37.295907],[126.78826,37.305887]];
+    limits=[2,20]; ratios=[1.2,1.3];
+  } else if(keys[0]===JSON.stringify(["안산안양선","서울대","서울대남부"])) {
+    // 이전 raw path 5012, 현 raw 10229/10231/11282의 동일 지문.
+    if(!geometry.some(p=>contains(p,[[126.946989,37.471973]]))||
+      !geometry.some(p=>contains(p,[[126.948252,37.465055]]))||
+      !geometry.some(p=>contains(p,[[126.949736,37.452092],[126.949477,37.449641]])))return;
+    path=[[126.946989,37.471973],[126.948252,37.465055],[126.94896,37.461765],
+      [126.949238,37.459342],[126.949225,37.457347],[126.949876,37.454703],
+      [126.949736,37.452092],[126.949477,37.449641],[126.94925,37.442883]];
+    limits=[5,5]; ratios=[.99,1.05];
+  } else if(keys[0]===JSON.stringify(["전남선","계림","나산"])) {
+    // 동일 저장본 이전 raw 1814의 긴 선분과 7253의 진입부. 현 raw 731/11098
+    // 좌표 지문과 두 접속점의 반올림 오차(0.09m 이내)를 확인했다.
+    const entry=[[126.713249,35.101295],[126.68057,35.100886],[126.667745,35.102612]];
+    const exit=[[126.602989,35.111766],[126.607355,35.111736]];
+    if(!geometry.some(p=>contains(p,entry))||!geometry.some(p=>contains(p,exit)))return;
+    const junctionA=[126.67331,35.101863], junctionB=[126.609602,35.111654];
+    const middle=[126.632437,35.111637], far=[126.587497,35.11167];
+    function contact(p,a,b) {
+      const v=vector(a,b),t=dot(vector(a,p),v)/dot(v,v);
+      return t>0&&t<1&&dist(p,blend(a,b,t))<=.09;
+    }
+    if(!contact(junctionA,entry[1],entry[2])||!contact(junctionB,middle,far))return;
+    // 같은 이전 원본 1814가 나산을 지나 함평까지 이어지는 것도 확인했다.
+    // 양쪽 역간 표시가 나산의 동일 원본 투영점을 사용하도록 한다.
+    path=[entry[0],entry[1],junctionA,middle,far];
+    limits=[7,2]; ratios=[1.005,1.025];
+  } else if(keys[0]===JSON.stringify(["전남선","나산","함평"])) {
+    // 이전 raw 1814와 1823은 동일 좌표에서 접속한다. 나산 원본의
+    // 승강장 주변 단편, 함평 쪽 현재 raw 2487 좌표 지문과 공유본을 확인했다.
+    if(!geometry.some(p=>contains(p,[[126.602989,35.111766],[126.607355,35.111736]]))||
+       !geometry.some(p=>contains(p,[[126.555546,35.103062],[126.514012,35.063206]])))return;
+    path=[[126.632437,35.111637],[126.587497,35.11167],[126.572398,35.108548],
+      [126.555546,35.103062],[126.516626,35.067672],[126.514012,35.063206]];
+    limits=[2,5]; ratios=[1.05,1.08];
+  } else return;
+  function project(point,a,b,limit) {
+    const v=vector(a,b),t=dot(vector(a,point),v)/dot(v,v);
+    if(t<=0||t>=1)return;
+    const p=blend(a,b,t);
+    if(dist(p,point)<=limit)return p;
+  }
+  const a=project(start,path[0],path[1],limits[0]);
+  const b=project(end,path.at(-2),path.at(-1),limits[1]);
+  if(!a||!b)return;
+  const points=[a,...path.slice(1,-1),b];
+  const len=points.slice(1).reduce((sum,p,i)=>sum+dist(points[i],p),0);
+  if(len<dist(start,end)*ratios[0]||len>dist(start,end)*ratios[1])return;
+  return points.map(p=>({node:{p}}));
+}
+
+// Older shared tracks and endpoint-guided interpolation are DISPLAY ONLY.
+// Keep matched=false and the entire path in gaps; never feed these into the track graph.
+function displayApproximation(geometry,a,b,keys,start,end,mapSource) {
+  if (mapSource!=="9ef9cd8bec9a773e43830e11d07ea7a2f3b1206f4faa7b374e5e08adbbf61530") return;
+  const same=(u,v)=>u[0]===v[0]&&u[1]===v[1];
+  let source, meta;
+  const data=sharedPreviewApproximations[a+"–"+b];
+  if (data && keys.length===data.lines.length &&
+      data.lines.every(name=>keys.includes(JSON.stringify([name,a,b]))) &&
+      dist(start,data.stationXY[0])<10 && dist(end,data.stationXY[1])<10) {
+    source=data.points;
+    if(dist(start,source[0])>50||dist(end,source.at(-1))>50)return;
+    meta={kind:"shared-preview",date:sharedPreviewSource.date,sourceSha256:sharedPreviewSource.sha256};
+  } else if(a==="국사봉"&&b==="봉천"&&keys.length===1&&keys[0]===JSON.stringify(["안산안양선",a,b])) {
+    // Current source endpoint fragments are present, but continuity is unknown.
+    // A short tangent continuation and a single smooth display curve between
+    // the actual fragments avoid inventing a physical connection or platform.
+    const x=[126.938076,37.497392],y=[126.948733,37.494232];
+    const z=[126.945761,37.489797],t=[126.946178,37.488809],u=[126.946609,37.487787],v=[126.946752,37.485813];
+    const contains=(p,cs)=>cs.every(c=>p.some(q=>same(c,q)));
+    if(!geometry.some(p=>contains(p,[x,y]))||!geometry.some(p=>contains(p,[z,t,u,v])))return;
+    const project=(p,x,y)=>{
+      const d=vector(x,y),f=dot(vector(x,p),d)/dot(d,d);
+      return f>0&&f<1?blend(x,y,f):undefined;
+    };
+    const entry=project(start,x,y),exit=project(end,u,v);
+    if(!entry||!exit||dist(start,entry)>15||dist(end,exit)>10)return;
+    const forward=blend(entry,y,Math.min(.2,40/dist(entry,y)));
+    source=[entry,forward,...bridge(forward,z,entry,t),t,u,exit];
+    meta={kind:"endpoint-interpolation",sourceSha256:mapSource};
+  } else return;
+  // Taper station-centre alignment over 120 m; no abrupt perpendicular jump at the stop.
+  const lengths=[0];
+  for(let i=1;i<source.length;i++)lengths.push(lengths[i-1]+dist(source[i-1],source[i]));
+  const total=lengths.at(-1),direct=dist(start,end);
+  if(total<.9*direct||total>1.9*direct||source.length<3)return;
+  const span=Math.min(120,total/3),sa=vector(source[0],start),sb=vector(source.at(-1),end);
+  const points=source.map((p,i)=>{
+    const w=Math.max(0,1-lengths[i]/span),r=Math.max(0,1-(total-lengths[i])/span);
+    return [p[0]+(w*sa[0]+r*sb[0])/88000,p[1]+(w*sa[1]+r*sb[1])/111000];
+  });
+  points[0]=start;points[points.length-1]=end;
+  return {points,meta};
+}
+
+export function metroTraces(geometry, stations, lines, verified, shapes, rails, mapSource) {
   const nearby = trackGraph(geometry, stations), result = [];
   const xy = n => stations[n].game?.xy ?? stations[n].xy;
   let expanded;
@@ -281,6 +566,11 @@ export function metroTraces(geometry, stations, lines, verified, shapes, rails) 
       chain=search(start,end,expanded,blocked) || search(start,end,expanded,blocked,true)
         || partialConnection(start,end,expanded,blocked);
     }
+    if (!chain) chain=verifiedSeojeongJinmok(geometry,keys,verified,start,end)
+      || verifiedMyeonmokJungnang(geometry,keys,verified,start,end)
+      || verifiedSeosanSeungsan(geometry,keys,verified,start,end)
+      || recoveredSameSaveTrace(geometry,keys,verified,start,end,mapSource)
+      || verifiedCurrentPair(geometry,keys,verified,start,end);
     // 종착역 등 전후 역이 없는 쪽은 주변 선로의 방향만 참고한다.
     function tangent(p,q) {
       const axis=unit(p,q);
@@ -311,7 +601,11 @@ export function metroTraces(geometry, stations, lines, verified, shapes, rails) 
       points.push(...bridge(points[i],to,before,after));
       gaps.push([i,points.length-1]);
     }
-    if (chain) {
+    const approx=!chain&&displayApproximation(geometry,a,b,keys,start,end,mapSource);
+    if (approx) {
+      points.splice(0,points.length,...approx.points);
+      gaps.push([0,points.length-1]);
+    } else if (chain) {
       chain.forEach(({node,gap},i)=>{
         if (!i || gap) fill(node.p,chain[i+1]?.node.p);
         else points.push(node.p);
@@ -319,7 +613,7 @@ export function metroTraces(geometry, stations, lines, verified, shapes, rails) 
     }
     fill(end,next && xy(next));
     // 역명 정렬로 구간 방향이 뒤집혀도 병행 노선의 좌우 순서는 유지한다.
-    result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length});
+    result.push({a,b,names:reverse ? [...names].reverse() : [...names],points,gaps,matched:!!chain,verified:keys.filter(k=>verified.has(k)).length,...(approx ? {approximation:approx.meta} : {})});
   }
   const aligned=alignTracks(result,lines,xy,nearby,verified);
   if (rails) applyCorridors(aligned,rails);
@@ -436,7 +730,11 @@ function applyCorridors(edges,r) {
   const sinbu=find("신부","천안","경부선");
   const west=find("쌍용","천안","경부선");
   const stop=project(sinbu.points.at(-1),...r.sinbu.slice(-2));
-  Object.assign(sinbu,assemble(sinbu,[[sinbu.points[8],...r.sinbu.slice(0,-1),stop]]));
+  const metroNorth=project(sinbu.points[0],...r.sinbuNorth.slice(0,2));
+  Object.assign(sinbu,assemble(sinbu,[
+    [metroNorth,...r.sinbuNorth.slice(1)],
+    [...r.sinbu.slice(0,-1),stop]
+  ]));
   Object.assign(west,assemble(west,[[...west.points.slice(8,16),...r.ssangyong.slice(0,-1),stop]]));
 
   const line=find("노량진","영등포중앙","경부선");
