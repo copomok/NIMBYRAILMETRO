@@ -220,14 +220,53 @@ export function suwonThroughTrack(latest,platform,southbound){
  return {points:[...points.slice(0,i),anchor.point,...points.slice(i)],stop:i};
 }
 
+// Complete the missing joins with a cubic whose end tangents follow
+// the two saved running tracks. Joins are display geometry only.
+function jiksanJoin(south,north){
+ const a=south.at(-1),b=north[0],before=south.at(-2),after=north[1];
+ const control=(point,neighbor,sign)=>{
+  const scale=(b[1]-a[1])/3/(neighbor[1]-point[1]);
+  return point.map((value,i)=>value+sign*(neighbor[i]-value)*scale);
+ };
+ const c=control(a,before,1),d=control(b,after,-1);
+ return Array.from({length:13},(_,i)=>{
+  const t=i/12,u=1-t;
+  return a.map((value,j)=>u**3*value+3*u*u*t*c[j]+3*u*t*t*d[j]+t**3*b[j]);
+ });
+}
+
+function jiksanTracks(latest,southbound,highSpeed){
+ if(latest?.source?.sha256!==suncheonSave)return null;
+ const tracks=latest.tracks;
+ const cheonan=tracks[southbound?4445:4449];
+ const south=cheonan.slice(0,highSpeed?(southbound?13:12):14);
+ const north=highSpeed?tracks[southbound?1616:1615].slice(0,southbound?9:10).reverse():
+  southbound?tracks[10144].slice(1,15).reverse():tracks[6387].slice(1,-1);
+ const junctions=[jiksanJoin(south,north)];
+ let geometry=[...south,...junctions[0].slice(1,-1),...north];
+ if(!highSpeed){
+  // Join the common north corridor before Seonghwan, past the metro diversion.
+  const continuation=(southbound?tracks[4817].slice(2,8):tracks[70].filter(([,lat])=>lat>36.9167&&lat<36.945).reverse());
+  junctions.push(jiksanJoin(north,continuation));
+  geometry=[...geometry,...junctions[1].slice(1,-1),...continuation];
+ }
+ return {geometry:geometry.reverse(),junctions};
+}
+
+export function jiksanDisplayTracks(latest){
+ return [true,false].flatMap(southbound=>[true,false].flatMap(highSpeed=>
+  jiksanTracks(latest,southbound,highSpeed)?.junctions||[]));
+}
+
 // Cheonan has three separate north approaches. The saved polylines are
 // split at the station throat, so the display route uses a common stop
 // anchor on its own approach and keeps the small joins estimated.
-export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
+export function cheonanServiceApproach(latest,other,highSpeed,southbound,base,sharedApproach=false){
  if(latest?.source?.sha256!==suncheonSave)return null;
- const north=latest.tracks[highSpeed?(southbound?1616:1615):(southbound?4445:4449)];
+ const dedicated=highSpeed&&!sharedApproach;
+ const north=latest.tracks[dedicated?(southbound?1616:1615):(southbound?4445:4449)];
  const south=latest.tracks[highSpeed?(southbound?1611:1607):(southbound?153:158)];
- const throat=highSpeed?(southbound?latest.tracks[106].slice(71,74).reverse():north.slice(19)):north.slice(0,3).reverse();
+ const throat=dedicated?(southbound?latest.tracks[106].slice(71,74).reverse():north.slice(19)):north.slice(0,3).reverse();
  const station=[127.14651,36.810076];
  const edge=throat.filter((p,i)=>!i||p.join()!==throat[i-1].join());
  const anchor=stationTrackProjection(station,edge[0],edge[1],370)?.point;
@@ -245,6 +284,14 @@ export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
   return tail.length?[anchor,...branch.filter(p=>p[1]<anchor[1]&&p[0]<127.224).slice().reverse()
    .filter((p,i,all)=>!i||p[1]<=all[i-1][1]),...tail]:null;
  }
+ if(base&&(sharedApproach&&['수영','동탄','원평'].includes(other)||!highSpeed&&other==='평택')){
+  const corridor=jiksanTracks(latest,southbound,sharedApproach)?.geometry;
+  if(!corridor)return null;
+  const entry=corridor[0];
+  const index=base.findIndex(point=>point.join()===entry.join());
+  const prefix=index>=0?base.slice(0,index):base.filter(point=>point[1]>entry[1]);
+  return [...prefix,...corridor.filter(point=>point[1]>anchor[1]),anchor];
+ }
  if(highSpeed&&['수영','동탄','원평'].includes(other)&&base){
   const first=north[0],i=base.findLastIndex(([x,y])=>Math.abs(x-first[0])<.00015&&Math.abs(y-first[1])<.00015);
   const prefix=i>=0?base.slice(0,i):base.filter(p=>p[1]>first[1]);
@@ -254,10 +301,6 @@ export function cheonanServiceApproach(latest,other,highSpeed,southbound,base){
  if(['아산','조치원'].includes(other)&&base){
   const exit=base.filter(p=>p[1]<anchor[1]-.001);
   return exit.length?[anchor,...exit]:null;
- }
- if(!highSpeed&&other==='평택'&&base){
-  const prefix=base.filter(p=>p[1]>36.879);
-  return prefix.length?[...prefix,...[...north].reverse().filter(p=>p[1]>anchor[1]),anchor]:null;
  }
  return null;
 }
@@ -277,4 +320,98 @@ export function busanTerminalLead(latest){
  const end=track.findIndex((point,i)=>i>start&&point[1]<35.120745);
  const anchor=end>start&&stationTrackProjection([129.044823,35.120745],track[end-1],track[end],220)?.point;
  return anchor?[...track.slice(start,end),anchor]:null;
+}
+
+// A display corridor never invents an endpoint. Different station anchors
+// and exact junction vertices remain separate, even when the paths are close.
+export function createRailDisplayLayer({mergeParallel=true}={}){
+ const groups=new Map(),paths=[];
+ const pointId=point=>point.join(',');
+ const distance=(a,b)=>Math.hypot((a[0]-b[0])*Math.cos((a[1]+b[1])*Math.PI/360),a[1]-b[1]);
+ const interpolate=(a,b,t)=>a.map((value,i)=>value+(b[i]-value)*t);
+ function measure(points){
+  const lengths=[0];
+  for(let i=1;i<points.length;i++)lengths.push(lengths.at(-1)+distance(points[i-1],points[i]));
+  return {points,lengths,total:lengths.at(-1)};
+ }
+ function at(path,offset){
+  if(offset<=0)return path.points[0];
+  if(offset>=path.total)return path.points.at(-1);
+  let low=0,high=path.points.length-1;
+  while(high-low>1){
+   const mid=(low+high)>>1;
+   if(path.lengths[mid]<=offset)low=mid;else high=mid;
+  }
+  return interpolate(path.points[low],path.points[high],(offset-path.lengths[low])/(path.lengths[high]-path.lengths[low]||1));
+ }
+ function close(a,b){
+  if(Math.abs(a.total-b.total)>.0003)return false;
+  const limit=.00026;
+  return [a,b].every((path,i)=>{
+   const other=i?a:b;
+   return path.points.every((point,j)=>distance(point,at(other,path.lengths[j]/path.total*other.total))<=limit);
+  });
+ }
+ function add(points,{family='',estimated=false}={}){
+  if(points.length<2)return null;
+  const a=pointId(points[0]),b=pointId(points.at(-1)),reverse=a>b;
+  const oriented=reverse?[...points].reverse():points;
+  const raw=measure(oriented);
+  if(!raw.total)return null;
+  const exact=oriented.map(pointId).join(';');
+  const key=JSON.stringify([family,estimated,reverse?b:a,reverse?a:b]);
+  let group=groups.get(key);
+  if(!group){group=[];groups.set(key,group);}
+  let common=group.find(path=>path.exact===exact||(mergeParallel&&!estimated&&a!==b&&close(raw,path)));
+  if(!common){
+   common={...raw,id:JSON.stringify([key,exact]),exact};
+   group.push(common);
+   paths.push(common.points);
+  }
+  return {id:common.id,points:reverse?[...common.points].reverse():common.points,
+   edges:()=>{
+    // When both paths are already identical, motion can use its existing
+    // interpolation without a second distance calculation.
+    if(common.exact===exact)return null;
+    const sections=raw.lengths.slice(1).map((end,i)=>{
+     const start=raw.lengths[i]/raw.total*common.total,finish=end/raw.total*common.total;
+     return [at(common,start),...common.points.filter((_,j)=>common.lengths[j]>start&&common.lengths[j]<finish),at(common,finish)];
+    });
+    return reverse?sections.reverse().map(section=>section.reverse()):sections;
+   }};
+ }
+ return {add,paths};
+}
+
+export function railDisplayStroke(paths){
+ const edges=new Set(),result=[];
+ for(const path of paths){
+  let section=[];
+  for(let i=1;i<path.length;i++){
+   const a=path[i-1],b=path[i],ka=a.join(','),kb=b.join(',');
+   if(ka===kb)continue;
+   const key=ka<kb?`${ka}|${kb}`:`${kb}|${ka}`;
+   if(edges.has(key)){
+    if(section.length)result.push(section);
+    section=[];
+    continue;
+   }
+   edges.add(key);
+   if(!section.length)section.push(a);
+   section.push(b);
+  }
+  if(section.length)result.push(section);
+ }
+ return result;
+}
+
+// The Jochiwon approach and Osong-side turnout are through connections
+// in the save even when a timetable version does not enumerate both branches.
+export function passengerConnectorTracks(geometry){
+ const endpoints=new Set([
+  '127.261872,36.506932|127.296213,36.603682',
+  '127.294524,36.601006|127.363858,36.624828',
+  '127.325964,36.610363|127.340995,36.607387',
+ ]);
+ return geometry.filter(path=>endpoints.has([path[0].join(','),path.at(-1).join(',')].sort().join('|')));
 }

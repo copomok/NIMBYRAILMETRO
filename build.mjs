@@ -182,7 +182,7 @@ const modulePath=resolve(process.env.RAILRINK_ROOT || "../Railrink","js/rail-inf
 const snapshot=resolve("rail-infrastructure.mjs");
 if (process.env.RAILRINK_ROOT && !fs.existsSync(modulePath)) throw Error("Railrink 모듈 없음");
 if (fs.existsSync(modulePath)) fs.copyFileSync(modulePath,snapshot);
-const {railLayers,railCorridors,stationTrackLimit,stationTrackProjection}=await import(snapshot);
+const {railLayers,railCorridors,stationTrackLimit,stationTrackProjection,createRailDisplayLayer,railDisplayStroke}=await import(snapshot);
 const raw=latestMap.tracks.filter(p=>Array.isArray(p)&&p.length>1);
 const {routingGeometry,renderGeometry:geometry}=railLayers(raw,mainline);
 const grid = diagram(lines);
@@ -206,7 +206,12 @@ for(const edge of traces){
   });
   if(anchors.some(Boolean))edge.stationTrackAnchors=anchors;
 }
-fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, traces }));
+const display = createRailDisplayLayer({mergeParallel:false});
+for(const edge of traces)display.add(edge.points,{
+  family:[edge.a,edge.b].sort().join("|"),estimated:!edge.matched||Boolean(edge.gaps?.length),
+});
+const displayGeometry=railDisplayStroke(display.paths);
+fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, geometry, traces, displayGeometry }));
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],
