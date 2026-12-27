@@ -191,7 +191,7 @@ const { layout, rivers, scenery: landscape } = guideLayers(
 );
 const mapSource = latestMap.source.sha256;
 const shapes = metroShapes(routingGeometry, stations, verified);
-const traces = metroTraces(routingGeometry, stations, lines, verified, shapes, railCorridors(raw));
+const traces = metroTraces(routingGeometry, stations, lines, verified, shapes, railCorridors(raw), mapSource);
 for(const edge of traces){
   if(!edge.matched)continue;
   const last=edge.points.length-1;
