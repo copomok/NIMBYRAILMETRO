@@ -493,7 +493,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    if(best)selected.add(best.index);
   }
  }
- if(!selected.size){const paths=railDisplayStroke(source);return {paths,sourcePaths:paths,joins:[],snap:coord=>coord};}
+ if(!selected.size){const paths=railDisplayStroke(source);return {paths,sourcePaths:paths,joins:[],snap:coord=>coord,snapStation:coord=>coord};}
  // Restore entire significant connected approaches from the original map,
  // rather than clipping them at train stops. Only exact shared source
  // vertices are used here; geometric proximity is not a connection.
@@ -568,7 +568,8 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
  // existing full running corridor (not an inferred platform connection)
  // through each locally distinct axis. Only replace covered platform lanes
  // within that station's envelope; all interstation geometry is unchanged.
- const hubAreas=[];
+ const hubAreas=[],stationAnchors=new Map();
+ const median=values=>{const v=[...values].sort((a,b)=>a-b),i=Math.floor(v.length/2);return v.length%2?v[i]:(v[i-1]+v[i])/2;};
  const baselineEdges=new Set(paths.flatMap(path=>path.slice(1).map((b,i)=>edgeId(path[i],b))));
  const sourceRowsByEdge=new Map();
  for(const row of rows)for(const e of row.edges){
@@ -579,6 +580,7 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
  for(const hub of hubs){
   const center=metric([hub.coord.lon,hub.coord.lat]),radius=hub.radius;
   const spine=[],primary=[];
+  let stationAnchor=null;
   for(const corridor of hub.corridors||[]){
    if(corridor.lanes.length<3)continue;
    const lane=corridor.lanes.filter(lane=>lane.source?.length===2).sort((a,b)=>
@@ -615,8 +617,47 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
     spine.push(e);
    }
    primary.push(...section);
+   // Stable station point: estimate the common passenger-platform midpoint
+   // along this corridor's axis, not the nearest end of a train's approach.
+   // Use the bounded platform geometry (not the possibly kilometres-long
+   // source track) and exclude bypass/through lanes from the median.
+   const platforms=corridor.lanes.filter(l=>l.role!=='through'&&l.geometry?.length>=2);
+   if(platforms.length>=2){
+    const endpoints=platforms.map(l=>[metric(l.geometry[0]),metric(l.geometry.at(-1))]);
+    const ranges=endpoints.map(([a,b])=>[dot(delta(center,a),axis),dot(delta(center,b),axis)].sort((a,b)=>a-b));
+    const lo=median(ranges.map(r=>r[0])),hi=median(ranges.map(r=>r[1]));
+    // The median overlap midpoint is more robust than any single platform
+    // or a station's first/last stop anchor. Keep it local to the station.
+    const along=Math.max(-250,Math.min(250,(lo+hi)/2));
+    const normal=[-axis[1],axis[0]];
+    const across=median(endpoints.map(([a,b])=>dot(delta(center,a.map((v,i)=>(v+b[i])/2)),normal)));
+    let anchor=null;
+    for(const e of section){
+     const alongA=dot(delta(center,e.ma),axis),alongB=dot(delta(center,e.mb),axis);
+     if(Math.abs(alongB-alongA)<e.d*.75)continue;
+     const t=Math.max(0,Math.min(1,(along-alongA)/(alongB-alongA)));
+     const q=e.ma.map((v,i)=>v+e.vec[i]*t);
+     if(distance(center,q)>Math.min(radius,hub.tolerance+170))continue;
+     const deltaAlong=Math.abs(dot(delta(center,q),axis)-along);
+     const deltaAcross=Math.abs(dot(delta(center,q),normal)-across);
+     const cost=deltaAlong*5+deltaAcross;
+     if(!anchor||cost<anchor.cost)anchor={e,t,cost,deltaAlong};
+    }
+    if(anchor){
+     const {e,t}=anchor;
+     // Prefer a populous passenger corridor whose representative actually
+     // spans the midpoint. Do not pick a nearby crossing with fewer lanes.
+     const score=platforms.length*25-anchor.cost-anchor.deltaAlong*2;
+     if(!stationAnchor||score>stationAnchor.score)stationAnchor={score,point:[e.a[0]+(e.b[0]-e.a[0])*t,e.a[1]+(e.b[1]-e.a[1])*t]};
+    }
+   }
   }
   if(!spine.length)continue;
+  if(stationAnchor){
+   const key=id([hub.coord.lon,hub.coord.lat]);
+   stationAnchors.set(key,stationAnchor.point);
+   if(hub.name)stationAnchors.set(hub.name,stationAnchor.point);
+  }
   hubAreas.push({center,radius,tolerance:hub.tolerance,spine:primary});
   const localIndex=indexEdges(120);
   for(const e of spine)localIndex.add(e);
@@ -942,5 +983,10 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
   if(!best||best.d<1e-5)return coord;
   return {...coord,lon:best.e.a[0]+(best.e.b[0]-best.e.a[0])*best.t,lat:best.e.a[1]+(best.e.b[1]-best.e.a[1])*best.t};
  }
- return {paths:displayPaths,snap,joins,sourcePaths};
+ function snapStation(coord,name){
+  if(!Number.isFinite(coord?.lon)||!Number.isFinite(coord?.lat))return coord;
+  const point=stationAnchors.get(name)||stationAnchors.get(id([coord.lon,coord.lat]));
+  return point?{...coord,lon:point[0],lat:point[1]}:snap(coord);
+ }
+ return {paths:displayPaths,snap,snapStation,joins,sourcePaths};
 }
