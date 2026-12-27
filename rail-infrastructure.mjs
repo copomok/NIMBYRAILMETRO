@@ -415,3 +415,168 @@ export function passengerConnectorTracks(geometry){
  ]);
  return geometry.filter(path=>endpoints.has([path[0].join(','),path.at(-1).join(',')].sort().join('|')));
 }
+
+// Display-only overview derived from whole existing saved paths. Service
+// geometry / authored line shapes are selection hints, never drawing input.
+// No disconnected fragments are joined; every output edge is an original
+// edge (including the pre-existing reviewed display repairs).
+export function sourceRailOverview(source,{preferred=[],guides=[],required=[],families=new Map()}={}){
+ const id=point=>point.join(',');
+ const edgeId=(a,b)=>[id(a),id(b)].sort().join('|');
+ const metric=([lon,lat])=>[lon*89000,lat*111000];
+ const delta=(a,b)=>[b[0]-a[0],b[1]-a[1]];
+ const norm=p=>Math.hypot(...p);
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+ const length=(a,b)=>norm(delta(a,b));
+ const pref=new Set(railDisplayStroke(preferred).flatMap(p=>p.slice(1).map((b,i)=>edgeId(p[i],b))));
+ const mandatory=new Set(railDisplayStroke(required).flatMap(p=>p.slice(1).map((b,i)=>edgeId(p[i],b))));
+ const rows=source.map((points,index)=>{
+  const edges=[];
+  let score=0,total=0,force=false;
+  for(let i=1;i<points.length;i++){
+   const a=points[i-1],b=points[i],ma=metric(a),mb=metric(b),vec=delta(ma,mb),d=norm(vec);
+   if(d<1e-6)continue;
+   const k=edgeId(a,b);
+   if(pref.has(k))score+=d;
+   if(mandatory.has(k))force=true;
+   edges.push({a,b,ma,mb,vec,d,unit:vec.map(x=>x/d),k,index,families:families.get(index)});total+=d;
+  }
+  return {index,points,edges,score,total,force};
+ }).filter(row=>row.total>0);
+ const byIndex=new Map(rows.map(row=>[row.index,row]));
+ const selected=new Set(rows.filter(row=>row.score>0||row.force||families.has(row.index)).map(row=>row.index));
+ // Index existing coordinates in metres. Samples are for selection/coverage
+ // tests only: no sample or projection is ever written into the track layer.
+ function indexEdges(cell){
+  const grid=new Map(),loc=p=>p.map(v=>Math.floor(v/cell));
+  return {add(edge){
+   const n=Math.max(1,Math.ceil(edge.d/(cell*.6)));
+   const seen=new Set();
+   for(let i=0;i<=n;i++){
+    const k=loc(edge.ma.map((v,j)=>v+edge.vec[j]*i/n)).join(',');
+    if(seen.has(k))continue;seen.add(k);
+    if(!grid.has(k))grid.set(k,[]);
+    grid.get(k).push(edge);
+   }
+  },near(p,radius){
+   const [x,y]=loc(p),n=Math.ceil(radius/cell),found=new Set();
+   for(let i=x-n;i<=x+n;i++)for(let j=y-n;j<=y+n;j++)
+    for(const edge of grid.get(i+','+j)||[])found.add(edge);
+   return found;
+  }};
+ }
+ function projection(p,e){
+  const t=Math.max(0,Math.min(1,dot(delta(e.ma,p),e.vec)/(e.d*e.d)));
+  const q=e.ma.map((a,i)=>a+e.vec[i]*t);
+  return {q,t,d:distance(p,q),e};
+ }
+ const distance=(a,b)=>norm(delta(a,b));
+ const all=indexEdges(250);
+ for(const row of rows)for(const e of row.edges)all.add(e);
+ // A surveyed/authored segment identifies a corridor, but its coordinates
+ // are not used as a new stroke. Pick complete, existing source tracks.
+ for(const shape of guides)for(let i=1;i<shape.length;i++){
+  const a=metric(shape[i-1]),b=metric(shape[i]),vec=delta(a,b),d=norm(vec);
+  if(d<1e-6)continue;
+  const u=vec.map(v=>v/d),n=Math.max(1,Math.ceil(d/100));
+  for(let j=0;j<=n;j++){
+   const p=a.map((v,k)=>v+vec[k]*j/n);
+   let best=null,bestCost=Infinity;
+   for(const e of all.near(p,250)){
+    const alignment=Math.abs(dot(u,e.unit));
+    if(alignment<.75)continue;
+    const q=projection(p,e);
+    if(q.d>250)continue;
+    const cost=q.d+(1-alignment)*60-(selected.has(e.index)?30:0);
+    if(cost<bestCost){best=e;bestCost=cost;}
+   }
+   if(best)selected.add(best.index);
+  }
+ }
+ if(!selected.size)return {paths:railDisplayStroke(source),snap:coord=>coord};
+ // Restore entire significant connected approaches from the original map,
+ // rather than clipping them at train stops. Only exact shared source
+ // vertices are used here; geometric proximity is not a connection.
+ const connected=new Map();
+ for(const row of rows)if(row.total>=450)for(const k of new Set(row.points.map(id))){
+  if(!connected.has(k))connected.set(k,new Set());
+  connected.get(k).add(row.index);
+ }
+ for(let hop=0;hop<3;hop++){
+  const more=new Set();
+  for(const i of selected)for(const p of byIndex.get(i).points)
+   for(const j of connected.get(id(p))||[])more.add(j);
+  for(const i of more)selected.add(i);
+ }
+ // Retain significant saved branches that end directly beside an existing
+ // saved path. This is a display selection only, not a topology connection.
+ // It covers separate export fragments without creating a join or chord.
+ for(let hop=0;hop<2;hop++){
+  const nearby=indexEdges(120);
+  for(const i of selected)for(const e of byIndex.get(i).edges)nearby.add(e);
+  const more=[];
+  for(const row of rows)if(row.total>=1000&&!selected.has(row.index)){
+   const endpoints=[row.points[0],row.points.at(-1)].map(metric);
+   if(endpoints.some(p=>[...nearby.near(p,25)].some(e=>projection(p,e).d<=25)))more.push(row.index);
+  }
+  for(const i of more)selected.add(i);
+ }
+ // Keep short source turnouts if both ends touch retained source lines.
+ const retainedVertices=new Set([...selected].flatMap(i=>byIndex.get(i).points.map(id)));
+ for(const row of rows)if(row.total<450&&retainedVertices.has(id(row.points[0]))&&retainedVertices.has(id(row.points.at(-1))))selected.add(row.index);
+ const chosen=rows.filter(row=>selected.has(row.index));
+ // Actual junction vertices cannot be silently deleted by parallel merging.
+ const directions=new Map();
+ for(const row of chosen)for(const e of row.edges)for(const p of [e.a,e.b]){
+  const k=id(p);if(!directions.has(k))directions.set(k,[]);
+  directions.get(k).push(e.unit);
+ }
+ const junction=new Set([...directions].filter(([,u])=>u.some(a=>u.some(b=>Math.abs(dot(a,b))<.94))).map(([k])=>k));
+ chosen.sort((a,b)=>Number(b.force)-Number(a.force)||Number(b.score>0)-Number(a.score>0)||b.score/b.total-a.score/a.total||b.total-a.total||a.index-b.index);
+ const drawn=indexEdges(120),edges=new Set(),paths=[];
+ const tolerance=35;
+ function covered(e){
+  // Require complete directional coverage. A crossing, an isolated
+  // endpoint, or a partially parallel branch cannot remove an edge.
+  const n=Math.max(2,Math.ceil(e.d/30));
+  for(let i=0;i<=n;i++){
+   const p=e.ma.map((a,j)=>a+e.vec[j]*i/n);
+   let found=false;
+   for(const other of drawn.near(p,tolerance)){
+    if(Math.abs(dot(e.unit,other.unit))<.98)continue;
+    if(e.families?.size&&other.families?.size&&![...e.families].some(line=>other.families.has(line)))continue;
+    if(projection(p,other).d<=tolerance){found=true;break;}
+   }
+   if(!found)return false;
+  }
+  return true;
+ }
+ for(const row of chosen){
+  let part=[];
+  const flush=()=>{if(part.length>1)paths.push(part);part=[];};
+  for(const e of row.edges){
+   if(edges.has(e.k)||(!row.force&&!junction.has(id(e.a))&&!junction.has(id(e.b))&&covered(e))){flush();continue;}
+   edges.add(e.k);drawn.add(e);
+   if(part.length&&id(part.at(-1))!==id(e.a))flush();
+   if(!part.length)part.push(e.a);
+   part.push(e.b);
+  }
+  flush();
+ }
+ // Only marker/label painting is projected. Coordinates used for train
+ // operations, station lookup and the original rail graph never change.
+ function snap(coord,heading=coord?.heading){
+  if(!Number.isFinite(coord?.lon)||!Number.isFinite(coord?.lat))return coord;
+  const p=metric([coord.lon,coord.lat]);
+  const u=Number.isFinite(heading)?[Math.cos(heading*Math.PI/180),-Math.sin(heading*Math.PI/180)]:null;
+  let best=null;
+  for(const e of drawn.near(p,tolerance)){
+   if(u&&Math.abs(dot(u,e.unit))<.95)continue;
+   const q=projection(p,e);
+   if(q.d<=tolerance&&(!best||q.d<best.d))best=q;
+  }
+  if(!best||best.d<1e-5)return coord;
+  return {...coord,lon:best.e.a[0]+(best.e.b[0]-best.e.a[0])*best.t,lat:best.e.a[1]+(best.e.b[1]-best.e.a[1])*best.t};
+ }
+ return {paths,snap};
+}
