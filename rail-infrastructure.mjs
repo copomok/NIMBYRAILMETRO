@@ -714,6 +714,13 @@ export function sourceRailOverview(source,{preferred=[],guides=[],required=[],fa
    if(covered)hidden.add(k);
   }
  }
+ for(const hub of hubs)for(const [a,b] of hub.duplicatePlatformEdges||[]){
+  const k=edgeId(a,b);
+  if(mandatory.has(k))continue;
+  hidden.add(k);
+  protectedKeys.delete(k);
+  spineKeys.delete(k);
+ }
  let displayPaths=paths,displayIndex=drawn;
  if(hubAreas.length){
   const kept=[];
