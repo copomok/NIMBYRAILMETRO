@@ -161,7 +161,7 @@ with sync_playwright() as p:
     # 누르는 동안과 포인터가 남아 있을 때 버튼의 원래 색이 유지된다.
     def colors(button):
         return button.evaluate("e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color]")
-    for selector in ['.neighbors button','.panelActions button','.arrivals button','nav button']:
+    for selector in ['.neighbors button','.panelActions button','.arrivals button','nav button[data-tab]']:
         button=t.locator(selector).first
         original=colors(button)
         button.hover()

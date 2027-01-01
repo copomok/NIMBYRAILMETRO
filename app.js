@@ -11,20 +11,22 @@ const paths = [
 ];
 const icon = (i) =>
   `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[i]}"/></svg>`;
+const desktop=matchMedia("(min-width: 960px)");
 function nav(i) {
-  $("nav").innerHTML = tabs
+  $("nav").innerHTML = `<div class="pcOnly pcLogo"><img src="192.png" width="40" height="40" alt=""><strong>님비메트로</strong></div>
+    <button class="pcOnly pcFind" data-find aria-keyshortcuts="Control+k Meta+k">${icon(5)}통합 검색<kbd>${/Mac/.test(navigator.platform)?"⌘ K":"Ctrl K"}</kbd></button>` + tabs
     .map(
       (x, k) =>
-        `<button data-tab="${k}" class="${i === k ? "on" : ""}">${icon(k)}${x}</button>`,
+        `<button data-tab="${k}" ${i===k?'aria-current="page"':""} class="${i === k ? "on" : ""}">${icon(k)}${x}</button>`,
     )
-    .join("");
+    .join("")+`<div class="pcOnly pcFoot"><span>NIMBIRAIL <b>METRO</b></span>가상 철도 · 시간표 기준</div>`;
 }
 nav(0);
 const navBar = $("nav");
 function fitPanel() {
   document.body.style.setProperty(
     "--navHeight",
-    navBar.getBoundingClientRect().height + "px",
+    desktop.matches ? "0px" : navBar.getBoundingClientRect().height + "px",
   );
 }
 fitPanel();
@@ -106,7 +108,8 @@ const select = (label, list, v, f) =>
 document.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.tab) go(+b.dataset.tab);
+  if (b.hasAttribute("data-find") && data) search();
+  else if (b.dataset.tab) go(+b.dataset.tab);
   else actions[b.dataset.act]?.();
   persistRide();
 };
@@ -534,6 +537,27 @@ function disruption() {
     "</div>"
   );
 }
+function metroSkyline() {
+  return `<svg aria-hidden="true" class="pcOnly metroSky" viewBox="0 0 490 250" preserveAspectRatio="xMaxYMax meet">
+    <circle cx="351" cy="98" r="64" fill="#879bff" opacity=".48"/>
+    <path fill="#fff" opacity=".5" d="M348 41h92a10 10 0 0 0-13-8 18 18 0 0 0-33-2 12 12 0 0 0-20 4h-20zM87 89h72a9 9 0 0 0-11-6 14 14 0 0 0-26-2 10 10 0 0 0-18 5z"/>
+    <path fill="#536ae5" d="M0 250V202L138 97q11-8 24 0l69 53 95-56q17-10 32 0l48 24 84-63v195Z"/>
+    <path fill="#344cc6" d="M32 250v-74h46v-44h29v43h58V92h18V80h13v12h8v64h17l10-74h-6V67h7l3-40 3 40h7v15h-6l10 74h16v-38h23v29h20V94h29v49h28v-26h56V66h36v50h33v134Z"/>
+    <path d="M83 141h20m-20 8h20m69-45h26m-26 8h26m114-8h23m91-26h25m-25 10h25" stroke="#a8caff" stroke-width="4" stroke-dasharray="4 4"/>
+    <path fill="#20349d" d="M0 226q130-73 257-34t233-7v65H0Z"/>
+    <g transform="rotate(-7 260 181)">
+      <path fill="#15287c" d="M110 190h410v12H110zm46 9h16v72h-16zm138 0h16v72h-16zm138 0h16v90h-16z"/>
+      <path stroke="#a0c9ff" stroke-width="5" d="M100 188h410"/>
+      ${[0,1,2].map(i=>`<g transform="translate(${131+i*132} 0)">
+        <rect x="16" y="173" width="96" height="12" rx="6" fill="#15225c"/>
+        <path fill="#ecf6ff" d="M${i?6:42} 135H122q7 0 7 7v36H${i?0:8}${i?"v-37q0-6 6-6":"q-16 0-5-15l19-21q6-7 20-7"}Z"/>
+        <path fill="#7debda" d="M${i?0:2} 165H129v9H0Z"/>
+        ${i?"":'<path fill="#182e79" d="M6 161l18-20h15l-8 20Z"/>'}
+        ${(i?[6,33,68,95]:[43,70,97]).map(x=>`<rect x="${x}" y="142" width="21" height="16" rx="3" fill="#233474"/>`).join("")}
+      </g>`).join("")}
+    </g>
+  </svg>`;
+}
 function home() {
   const shortcuts = [
     [icon(1), "노선도", () => go(1)],
@@ -546,7 +570,7 @@ function home() {
     [glyph("bell"), "운행 공지", () => go("공지")],
   ];
   return (
-    "<div class=hero>" +
+    '<div class=hero><h1 class="pcOnly">어디로 가시나요?</h1>' +
     btn(
       icon(5) + "<span>역명 · 노선명 검색</span>" + glyph("next"),
       () => search(),
@@ -565,7 +589,7 @@ function home() {
     ) +
     btn(esc(to) || "도착역", () => search("도착"), "place") +
     btn("길찾기", () => (from && to ? run() : go(2)), "routeBtn") +
-    "</div></div>" +
+    "</div>" + metroSkyline() + "</div>" +
     (guide
       ? btn("탑승 안내로 돌아가기", () => go("안내"), "primary wide")
       : "") +
@@ -663,6 +687,11 @@ function render() {
   $("header .back")?.remove();
   if ($("main .back")) $("header").prepend($("main .back"));
   if ($("#q")) {
+    $("#q").onkeydown=e=>{
+      if(e.isComposing || !query.trim()) return;
+      if(e.key==="Enter") $("#list button")?.click();
+      if(e.key==="ArrowDown") {e.preventDefault();$("#list button")?.focus();}
+    };
     const base = actions.length;
     $("#q").oninput = (e) => {
       query = e.target.value;
@@ -912,11 +941,11 @@ function detail() {
     },
   )}<p class="addrSource">주소는 가상 역의 ${s.game ? "인게임" : "역 DB"} 좌표를 실제 행정동 경계에 대조한 결과입니다. <a href="https://sgis.kostat.go.kr" target="_blank" rel="noopener">통계청 SGIS</a> 행정동 경계(공공누리 제1유형) · <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener">vuski/admdongkor</a> 가공, 2026.10.01 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p></details>`;
   return (
-    head +
+    '<div class="stationOverview">' + head +
     platformGuide(n) +
-    info +
+    info + '</div><div class="stationBoards">' +
     "<div class=arrivalTitle><h2>다음 열차</h2><small>시간표 기준 · 지연 및 혼잡도 미제공</small></div>" +
-    (!db ? "조회 중…" : arrivals(n))
+    (!db ? "조회 중…" : arrivals(n)) + "</div>"
   );
 }
 let expressOnly = false,
@@ -1490,7 +1519,7 @@ function setupSheet() {
   const head = sheet.querySelector(".sheetSummary");
   const handle = sheet.querySelector(".sheetGrip");
   sheet.style.setProperty("--summary", head.offsetHeight + 1 + "px");
-  if (sheetOpen) expandStation(true);
+  if (sheetOpen || desktop.matches) expandStation(true);
   handle.onclick = () => expandStation(!sheetOpen);
   let drag, moved = false;
   head.onpointerdown = e => {
@@ -1528,7 +1557,6 @@ function setupSheet() {
     if (moved && e.detail) { e.stopPropagation(); e.preventDefault(); }
     moved = false;
   }, true);
-  sheet.onkeydown = e => { if (e.key === "Escape") expandStation(false); };
 }
 function stationPanel(n) {
   const choices = stations[n].lines.filter(
@@ -2182,7 +2210,10 @@ function setupMap() {
     paintLive = () => {};
   draw = () => {
     // 열차를 따라갈 때 여유 영역까지 미리 그려 프레임마다 지도를 재배치하지 않는다.
-    const viewW=c.clientWidth, viewH=c.clientHeight, d=devicePixelRatio;
+    const viewW=c.clientWidth, viewH=c.clientHeight;
+    if(!viewW || !viewH) return;
+    // 대형·고해상도 화면의 캔버스 두 장에 쓰이는 픽셀 수를 제한한다.
+    const d=Math.min(devicePixelRatio,Math.sqrt(8500000/(viewW*viewH)));
     const pad=pickedTrip ? 48 : 0;
     const w=viewW+2*pad, h=viewH+2*pad;
     const baseX=dx, baseY=dy;
@@ -3074,7 +3105,7 @@ function setupMap() {
     if (picked) paintBackground();
     paintLive();
   };
-  let drag, pinch;
+  let drag, pinch, dragFrame;
   const contacts = new Map();
   function anchor(x, y) {
     return { x: x - c.clientWidth / 2, y: y - c.clientHeight / 2 };
@@ -3093,6 +3124,7 @@ function setupMap() {
   }
   c.ondblclick = (e) => scale(2, anchor(e.offsetX, e.offsetY));
   c.onpointerdown = (e) => {
+    if (e.pointerType==="mouse" && e.button!==0) return;
     c.setPointerCapture(e.pointerId);
     contacts.set(e.pointerId, [e.offsetX, e.offsetY]);
     if (contacts.size > 1) {
@@ -3116,12 +3148,16 @@ function setupMap() {
       $(".cityActive")?.classList.remove("cityActive");
     dx = drag[2] + e.offsetX - drag[0];
     dy = drag[3] + e.offsetY - drag[1];
-    draw();
+    if(!dragFrame) dragFrame=requestAnimationFrame(()=>{
+      dragFrame=0;
+      if(c.isConnected) draw();
+    });
   };
   c.onpointerup = (e) => {
     contacts.delete(e.pointerId);
     if (contacts.size === 2) startPinch();
     if (!drag) return;
+    if(dragFrame) { cancelAnimationFrame(dragFrame); dragFrame=0; draw(); }
     const dist = Math.hypot(dx - drag[2], dy - drag[3]);
     drag = null;
     if (lockedTrip || dist > 5) return;
@@ -3189,10 +3225,14 @@ function setupMap() {
   };
   c.onwheel = (e) => {
     e.preventDefault();
-    scale(e.deltaY < 0 ? 1.2 : 1 / 1.2, anchor(e.offsetX, e.offsetY));
+    if(!e.deltaY) return;
+    const delta=e.deltaMode===0 ? e.deltaY : e.deltaY*40;
+    const factor=Math.pow(1.2,Math.max(-1,Math.min(1,-delta*(e.ctrlKey?8:1)/100)));
+    scale(factor,anchor(e.offsetX,e.offsetY));
   };
   c.onkeydown = (e) => {
-    if (e.key === "+" || e.key === "-") scale(e.key === "+" ? 1.4 : 0.7);
+    if (e.ctrlKey||e.metaKey) return;
+    if (["+", "=", "-"].includes(e.key)) scale(e.key==="-" ? 1/1.4 : 1.4);
     if (e.key.startsWith("Arrow")) {
       if (lockedTrip) return;
       if (followTrip) followSelected(false);
@@ -3704,9 +3744,9 @@ function live() {
     <div class="liveStatus">${icon(3)}<span>${!db ? "조회 중" : stat ? `<b>${count}</b>대 운행 중` : "위치 미제공"}</span>
     ${btn(glyph("reload") + '<span class="sr">위치 새로고침</span>', render)}
     ${btn(icon(1) + "지리 지도", () => showTrainMap(line), "chip")}</div></div>
-    <div class="liveLegend"><span>▼ 하행 <small>기점→종점</small></span><span>▲ 상행 <small>종점→기점</small></span></div>
+    <div class="liveRail"><div class="liveLegend"><span>▼ 하행 <small>기점→종점</small></span><span>▲ 상행 <small>종점→기점</small></span></div>
   ${l.routes.map((r, i) => (l.routes.length > 1 ? "<h3>" + esc(r.stations[0]) + " ↔ " + esc(r.stations.at(-1)) + "</h3>" : "") + liveTimeline(l, r, tracks[i])).join("")}
-  <small>님비레일 가상 철도 · 시간표 기반 위치</small></section>`
+  <small>님비레일 가상 철도 · 시간표 기반 위치</small></div></section>`
   );
 }
 function showTrainMap(n) {
@@ -4043,8 +4083,35 @@ function more() {
     '<p><a href="https://github.com/copomok/NIMBYRAILMETRO/issues/new">오류 제보</a></p></section>'
   );
 }
+document.addEventListener("keydown",e=>{
+  if(!data || e.isComposing || e.defaultPrevented || $("dialog[open]")) return;
+  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="k") {
+    e.preventDefault();
+    if(page==="검색") $("#q").select();
+    else search();
+  } else if(e.key==="Escape") {
+    if(page==="검색") go(tab);
+    else if(page===1 && !lockedTrip) {
+      if(pickedTrip) $(".trainClose")?.click();
+      else if(sheetOpen) expandStation(false);
+      else clearMapStation();
+    }
+  } else if(page==="검색" && e.target.matches("#list button") && ["ArrowDown","ArrowUp"].includes(e.key)) {
+    e.preventDefault();
+    (e.key==="ArrowUp" ? e.target.previousElementSibling || $("#q") : e.target.nextElementSibling)?.focus();
+  }
+});
+desktop.addEventListener("change",fitPanel);
+let resizeFrame;
 window.addEventListener("resize", () => {
-  if (page === 1 && $("canvas")) draw();
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame=requestAnimationFrame(()=>{
+    if(page!==1 || !$(".mapStage canvas")) return;
+    const head=$(".sheetSummary");
+    if(head) head.parentElement.style.setProperty("--summary",head.offsetHeight+1+"px");
+    draw();
+    if(sheetOpen) stationPreview();
+  });
 });
 let lastMinute = Math.floor(now());
 setInterval(() => {
