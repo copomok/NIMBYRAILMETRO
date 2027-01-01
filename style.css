@@ -2678,3 +2678,113 @@ body[data-view="1"] main:has(.trainCard) > small { visibility:hidden; }
   .rideLead { font-size:1rem; }
 }
 @media(prefers-reduced-motion:reduce) { .rideTrain { transition:none; } }
+
+/* 창 너비에 따라 같은 화면과 입력 상태를 재배치한다. */
+.pcOnly { display:none; }
+.stationOverview,.stationBoards,.liveRail { display:contents; }
+.liveRail > small { display:block; text-align:center; margin:14px 0; }
+@media (hover:hover) and (pointer:fine) {
+  button:not(:disabled),summary,select { cursor:pointer; }
+  button:enabled:hover { filter:brightness(.95); }
+  :is(.item,.regions button,.shortcuts button,.busiest button,nav button):enabled:hover { background-color:var(--wash); color:var(--blue); }
+  .mapStage canvas { cursor:grab; }
+  .mapStage canvas:active { cursor:grabbing; }
+}
+@media (min-width:960px) {
+  :root { --side:clamp(186px,16vw,238px); --content:1170px; }
+  body { max-width:none; margin:0 0 0 var(--side); }
+  main,header,body>aside { max-width:var(--content); margin-inline:auto; }
+  body main { padding-bottom:48px; }
+  body:not([data-view="1"]) main { padding-inline:28px; --g:28px; }
+  .pcOnly { display:block; }
+  nav { inset:0 auto 0 0; width:var(--side); max-width:none; flex-direction:column; align-items:stretch; gap:6px; padding:26px 14px 18px; border:0; border-right:1px solid var(--line); overflow-y:auto; box-shadow:none; z-index:5; }
+  .pcLogo,nav button { display:flex; align-items:center; gap:12px; }
+  .pcLogo { padding:0 4px 22px; font-size:1.19rem; letter-spacing:-.05em; white-space:nowrap; }
+  .pcLogo img { border-radius:12px; }
+  nav button { padding:12px 15px; flex:none; border-radius:13px; font-size:1rem; font-weight:600; }
+  nav button.on { background:var(--wash); color:var(--blue); }
+  nav button svg { margin:0; width:22px; height:22px; flex:none; }
+  nav .pcFind { display:flex; background:var(--bg); font-size:.87rem; gap:6px; padding:10px; margin-bottom:12px; border:1px solid var(--line); }
+  .pcFind svg { width:18px; }
+  .pcFind kbd { font:500 .68rem system-ui; margin-left:auto; background:var(--paper); padding:2px 4px; border-radius:5px; border:1px solid var(--line); }
+  .pcFoot { margin-top:auto; font-size:.76rem; color:var(--muted); padding:28px 10px 0; }
+  .pcFoot span { display:block; font-weight:800; letter-spacing:.02em; margin-bottom:4px; }
+  .pcFoot b { color:var(--blue); }
+  body[data-view="0"] header { background:none; color:var(--ink); padding:20px 28px; }
+  body[data-view="0"] header :is(img,b) { display:none; }
+  body[data-view="0"] header:before { content:"홈"; font-size:1.35rem; font-weight:800; }
+  body[data-view="0"] header :is(#clock,#installSlot button) { color:var(--muted); }
+  body[data-view="0"] main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; padding-inline:28px; }
+  body[data-view="0"] main > * { grid-column:1/-1; margin:0; }
+  body[data-view="0"] main .saved,body[data-view="0"] main .pulse { grid-column:auto; padding:18px; }
+  body[data-view="0"] .hero { position:relative; isolation:isolate; overflow:hidden; border-radius:24px; background:linear-gradient(115deg,#202d9b,#374bd3 58%,#596fee); padding:clamp(24px,2.5vw,38px); padding-right:42%; }
+  .hero .metroSky { position:absolute; z-index:-1; width:47%; height:100%; right:0; bottom:0; stroke:none; }
+  .hero h1 { margin:0 0 18px; font-size:clamp(1.6rem,2vw,2rem); letter-spacing:-.05em; }
+  .hero .search svg:first-child { margin:0; }
+  .shortcuts { gap:12px; }
+  .shortcuts button { background:var(--paper); border-radius:16px; padding:15px 4px; box-shadow:var(--shade); }
+  .regions { gap:12px; }
+  .regions button { min-height:55px; justify-content:space-between; padding:10px 18px; font-size:1rem; }
+  .regions svg { margin:0; }
+  .saved .addFav { min-height:110px; }
+  body[data-view="0"] .disclaimer { display:none; }
+  body:has(.mast) header { max-width:none; padding:14px max(28px,calc(50% - 557px)); }
+  body:has(.mast) main,body[data-view="결과"] main { --g:28px; padding-inline:28px; }
+  body:has(.mast) .mast { margin-inline:-28px; padding:12px 28px 28px; }
+  .mast .lookup { max-width:660px; }
+  #list,body[data-view="3"] .box:has(.catalogLine) { display:grid; grid-template-columns:repeat(auto-fit,minmax(325px,1fr)); column-gap:20px; }
+  #list button { padding:15px; }
+  body[data-view="역"] main { display:grid; grid-template-columns:minmax(320px,.85fr) minmax(375px,1.15fr); gap:22px; padding-top:20px; }
+  .stationOverview,.stationBoards,.liveRail { display:block; min-width:0; }
+  body[data-view="역"] .stationOverview .mast { margin:0; border-radius:20px; padding:22px; }
+  .stationOverview .box { margin-top:12px; }
+  .stationBoards .arrivalTitle { margin-top:0; }
+  .stationBoards .lineBoard { border-radius:16px; background:var(--paper); margin-bottom:14px; padding:14px; }
+  .liveView { display:grid; grid-template-columns:minmax(316px,.95fr) minmax(380px,1.05fr); gap:22px; align-items:start; }
+  .liveCard.box { margin:0; position:sticky; top:20px; padding:20px; }
+  .liveRail { padding:18px; background:var(--paper); border-radius:20px; }
+  .liveLegend { position:sticky; top:0; background:var(--paper); padding:10px 0; z-index:2; }
+  body[data-view="결과"] main { display:grid; grid-template-columns:minmax(320px,.92fr) minmax(380px,1.08fr); grid-template-rows:auto auto auto; align-content:start; column-gap:24px; }
+  body[data-view="결과"] main > * { grid-column:1; }
+  body[data-view="결과"] .resultTabs { grid-column:1/-1; padding:14px 28px; margin-bottom:14px; }
+  body[data-view="결과"] #timeline { grid-column:2; grid-row:2 / span 20; margin:0; padding:16px 20px; border:1px solid var(--line); border-radius:20px; align-self:start; }
+  body[data-view="2"] main > .box:has(.journey) { max-width:760px; margin:20px auto; padding:26px; }
+  .ride { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; }
+  .ride > * { grid-column:1/-1; }
+  .ride .rideProgress { grid-column:1; margin-top:0; }
+  .ride .ridePlan { grid-column:2; margin-top:0; }
+  body:is([data-view="시간표"],[data-view="열차"]) main { max-width:950px; }
+  body[data-view="4"] main { display:grid; grid-template-columns:1fr 1fr; column-gap:24px; align-items:start; }
+  body[data-view="4"] main > * { grid-column:2; }
+  body[data-view="4"] main .mast { grid-column:1/-1; }
+  body[data-view="4"] main .settings { grid-column:1; grid-row:2 / span 8; margin-top:14px; }
+}
+@media (min-width:960px) {
+  body[data-view="1"] { --railPanel:clamp(343px,29vw,430px); }
+  body[data-view="1"] main {
+    padding:0; max-width:none; height:100dvh; min-height:480px;
+    display:grid; grid-template-columns:minmax(240px,1fr) minmax(465px,1.55fr);
+    grid-template-rows:auto auto auto minmax(0,1fr) auto auto;
+  }
+  body[data-view="1"] main > * { grid-column:1/-1; min-width:0; }
+  body[data-view="1"] main > p { grid-row:1; margin:0; padding:4px 16px; }
+  body[data-view="1"] main > .mapTop { grid-column:1; grid-row:2; padding:12px 6px 12px 16px; }
+  .mapTop button:first-child:not(.stopTracking) { display:none; }
+  body[data-view="1"] main > .mapTools { grid-column:2; grid-row:2; padding:12px 14px 12px 4px; }
+  .mapTools select,.mapTools button { font-size:.92rem; }
+  .mapTools button { padding-inline:10px; }
+  .mapTop .search { font-size:.97rem; justify-content:flex-start; }
+  .mapTop .search svg { margin:0; }
+  body[data-view="1"] .cityBar { grid-row:3; }
+  .mapStage { grid-row:4; min-height:0; }
+  body[data-view="1"] main .mapStage > canvas { display:block; width:100%; height:100%; min-height:0; }
+  body[data-view="1"] main > .row { grid-row:5; }
+  body[data-view="1"] main > small { grid-row:6; padding:4px 16px 10px; text-align:center; }
+  body[data-view="1"] main:has(.stationSheet) :is(.mapStage,.mapStage + .row, main > small) { margin-right:var(--railPanel); }
+  body[data-view="1"] .panel.stationSheet { right:0; bottom:0; width:var(--railPanel); max-height:calc(100dvh - 80px); height:auto; border-radius:18px 0 0; border-left:1px solid var(--line); box-shadow:-4px 1px 18px #11214c0c; overflow-y:auto; }
+  body[data-view="1"] .stationSheet:not(.expanded) > [inert] { display:none; }
+  body[data-view="1"] main:has(.stationSheet) .stationSheet { position:relative; grid-row:4/-1; justify-self:end; align-self:stretch; max-height:none; height:auto; border-radius:0; }
+  .trainCard { left:calc((100% + var(--side))/2); width:min(540px,calc(100% - var(--side) - 40px)); bottom:16px; }
+  .stationSheet .sheetGrip { cursor:pointer; }
+  body[data-view="1"] > aside:not(:empty) { position:fixed; z-index:6; bottom:20px; left:calc(var(--side) + 20px); background:var(--paper); border-radius:12px; padding:12px; }
+}
