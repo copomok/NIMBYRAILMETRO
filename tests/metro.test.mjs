@@ -1089,7 +1089,7 @@ test("역쌍이 다른 합류 노선도 반대 순서의 동일 원본 선분에
 
 test("충청선 서대전 북쪽 삼각선과 회덕 양 방면 홈의 접속",()=>{
   const rows=tracks.traces.filter(e=>e.names.includes("충청선"));
-  if(tracks.geographicPending?.length){
+  if(rows.some(e=>e.strictSource)||tracks.geographicPending?.length){
     for(const [a,b] of [["대전","서대전"],["서대전","회덕"],["와동(대전)","회덕"]]){
       const pending=tracks.geographicPending.some(e=>e.line==="충청선"&&e.a===a&&e.b===b),actual=rows.filter(e=>e.a===a&&e.b===b);
       if(pending)assert.equal(actual.length,0);else{assert.ok(actual.length>=2);assert.ok(actual.every(e=>e.strictSource&&e.sourceProof&&e.gaps.length===0));}
@@ -1486,8 +1486,8 @@ test("추가 복원 선로는 최신 원본과 이전 실제 선로 ID 근거를
   }
  }
  for(const [key,dirs] of pairs){assert.equal(dirs.size,2,key);}
- assert.equal(pairs.size,17);assert.equal(tracks.geographicPending.length,1);
- for(const [line,a,b] of [["동부선","고속터미널","서반포"],["서산선","성내","천호"],["강남선","서초","역삼"],["강남선","명일","상일동"],["강남선","교문(구리시청)","구리시청"],["강남선","구리시청","동구릉"],["남북선","광나루","구의"],["강남선","상일동","구리경찰서"],["충청선","와동(대전)","회덕"],["충청선","회덕","서대전"],["충청선","대전","서대전"],["노원선","고읍","의정부"],["동부선","곤지암","수하"],["서산선","성내","잠실"],["강남선","아시아선수촌","잠실"],["강남선","가산","남광명"],["교하선","서강남","서초"]])assert.ok(pairs.has(JSON.stringify([line,...[a,b].sort()])),line+":"+a+"–"+b);
+ assert.equal(pairs.size,18);assert.equal(tracks.geographicPending.length,0);
+ for(const [line,a,b] of [["동부선","고속터미널","서반포"],["서산선","성내","천호"],["강남선","서초","역삼"],["강남선","명일","상일동"],["강남선","교문(구리시청)","구리시청"],["강남선","구리시청","동구릉"],["남북선","광나루","구의"],["강남선","상일동","구리경찰서"],["충청선","와동(대전)","회덕"],["충청선","회덕","서대전"],["충청선","대전","서대전"],["노원선","고읍","의정부"],["동부선","곤지암","수하"],["서산선","성내","잠실"],["강남선","아시아선수촌","잠실"],["강남선","가산","남광명"],["교하선","서강남","서초"],["충청선","구성","서청주"]])assert.ok(pairs.has(JSON.stringify([line,...[a,b].sort()])),line+":"+a+"–"+b);
 });
 
 import {indexGeographicTrace,geographicTrackForTrip} from "../geometry.mjs";
@@ -1501,4 +1501,26 @@ test("충청선 와동–회덕은 운행 계통별 실제 선형을 우선하�
  }
  const via=rows.find(e=>e.routeVariant==="서대전"),other=rows.find(e=>e.routeVariant==="옥천"&&e.from===via.from);assert.notDeepEqual(via.points,other.points);
  assert.throws(()=>indexGeographicTrace(table,via));
+});
+
+// A defined but unopened route must not leak into active timetable or route search.
+test("경춘선은 두 지도에 정의된 역을 표시하지만 시간표·운행 열차·환승 경로에는 포함하지 않는다",()=>{
+ const draft=data.draftLines?.find(d=>d.name==="경춘선");assert.ok(draft);assert.equal(draft.active,false);assert.equal(draft.status,"미운행");assert.equal(draft.stations.length,19);
+ assert.equal(Object.keys(draft.schematicPaths).length,18);assert.equal(new Set(draft.stations.map(s=>s.id)).size,19);
+ assert.ok(draft.stations.every(s=>s.geo.every(Number.isFinite)&&s.layout.every(Number.isFinite)));
+ assert.ok(!data.lines.some(l=>l.name===draft.name));assert.equal(raw.schedule[draft.name],undefined);assert.equal(db.byLine.get(draft.name),undefined);
+ assert.ok(!tracks.traces.some(e=>e.names.includes(draft.name)));
+ assert.equal(draft.geoPaths.length,18);assert.deepEqual(draft.geoPending,[]);
+ const sourceGeometry=new Set(tracks.geometry.map(p=>JSON.stringify(p)));
+ for(const e of draft.geoPaths)assert.ok(sourceGeometry.has(JSON.stringify(e.points)));
+ for(let i=1;i<draft.geoPaths.length;i++)assert.deepEqual(draft.geoPaths[i-1].points.at(-1),draft.geoPaths[i].points[0]);
+ assert.equal(draft.geometrySource.stationJoinDiscrepancyMetres,0);
+ const pairs=new Set(draft.geoPaths.map(e=>segmentKey(e.a,e.b)));assert.equal(pairs.size,draft.geoPaths.length);
+ for(const p of draft.geoPending)assert.ok(!pairs.has(segmentKey(p.a,p.b)));
+});
+test("충청선 새 시간표 108개 운행과 최종 구성–서청주 양방향 실제 선형을 함께 반영한다",()=>{
+ assert.equal(raw.schedule['충청선'].t.length,108);
+ assert.equal(data.currentMetroSource.timetableOverrides['충청선'],'f6b3585fa1a8791633280cd29a04cf6b1663d53f33fab16c422fa67a1f2ca9e3');
+ const rows=tracks.traces.filter(e=>e.names.includes('충청선')&&e.a==='구성'&&e.b==='서청주');assert.equal(rows.length,2);
+ for(const e of rows){assert.ok(e.strictSource);assert.deepEqual(e.gaps,[]);const d=e.sourceProof.directions[0];assert.equal(d.timetableSourceSha256,data.currentMetroSource.timetableOverrides['충청선']);assert.ok(d.rawEndpointClippingProof);}
 });

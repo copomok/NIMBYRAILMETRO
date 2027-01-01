@@ -2,7 +2,7 @@ import { metroTraces, bridge } from "./metro-traces.mjs";
 import { scenery } from "./scenery.mjs";
 import { diagramRivers } from "./rivers.mjs";
 import { matchMetroStops, metroShapes } from "./source-map.mjs";
-import { diagram, diagramPaths, guideLayers } from "./layout.mjs";
+import { diagram, diagramPaths, guideLayers,guidePoint } from "./layout.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -100,6 +100,7 @@ const stations=mapStations({lines,schedule,geo,db});
 const legacyLineExport=JSON.parse(read("data/nimbi_ingame_line_routes.json"));
 const verified=matchMetroStops(lines,stations,legacyLineExport,context.NIMBI_LATEST_MAP);
 const currentGeo=context.NIMBI_CURRENT_GEO_MAP,currentProof=context.NIMBI_CURRENT_METRO_GEOMETRY,currentRevision=context.NIMBI_METRO_JANUARY_REVISION;
+for(const [family,sha] of Object.entries(currentProof?.source?.timetableOverrides||{}))if(currentRevision?.sourceOverrides?.[family]?.sha256!==sha)throw Error("신규 전철 노선별 시간표 원본 불일치 "+family);
 if(currentProof){
  if(!currentGeo||!currentRevision||currentProof.source.geoSha256!==currentGeo.source.sha256||currentProof.source.timetableSha256!==currentRevision.source.sha256)throw Error('신규 전철 선로/시간표 원본 불일치');
  const ids=new Map(currentGeo.stations.map(s=>[s.id,s]));
@@ -199,9 +200,11 @@ const modulePath=resolve(process.env.RAILRINK_ROOT || "../Railrink","js/rail-inf
 const snapshot=resolve("rail-infrastructure.mjs");
 if (process.env.RAILRINK_ROOT && !fs.existsSync(modulePath)) throw Error("Railrink 모듈 없음");
 if (fs.existsSync(modulePath)) fs.copyFileSync(modulePath,snapshot);
-const {railLayers,railCorridors,stationTrackLimit,stationTrackProjection,createRailDisplayLayer,railDisplayStroke,currentMetroSegments}=await import(snapshot);
+const {railLayers,railCorridors,stationTrackLimit,stationTrackProjection,createRailDisplayLayer,railDisplayStroke,currentMetroSegments,draftMetroSegments}=await import(snapshot);
 const raw=latestMap.tracks.filter(p=>Array.isArray(p)&&p.length>1);
-const {routingGeometry,renderGeometry:geometry}=railLayers(raw,mainline,currentProof);
+const draftProof=context.NIMBI_METRO_DRAFT_GEOMETRY;
+const validDraftSegments=draftMetroSegments(draftProof,currentGeo);
+const {routingGeometry,renderGeometry:geometry}=railLayers(raw,mainline,currentProof,draftProof);
 const grid = diagram(lines);
 let { layout, rivers, scenery: landscape } = guideLayers(
   grid, diagramRivers(grid), scenery(grid, stations, lines),
@@ -307,7 +310,7 @@ if(fresh.length){
   if(!exact&&JSON.stringify(start)!==JSON.stringify(source[0])){points.push(...bridge(start,source[0],null,source[1]));gaps.push([0,points.length-1]);}
   if(!exact)points.push(...source.slice(1));
   if(!exact&&JSON.stringify(end)!==JSON.stringify(source.at(-1))){const i=points.length-1;points.push(...bridge(points[i],end,points[i-1],null));gaps.push([i,points.length-1]);}
-  const directionProof={from,to,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres,lineId:record.routeVariant?record.lineId:undefined,routeVariant:record.routeVariant,sourceSpans:record.sourceSpans,junctionProof:record.junctionProof,...(record.priorRawTrackIds?{priorRawSourceSha256:record.priorRawSourceSha256,priorRawTrackIds:record.priorRawTrackIds,verification:record.verification,sourcePolylineMaxDeviationMetres:record.sourcePolylineMaxDeviationMetres}:null)};
+  const directionProof={from,to,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres,timetableSourceSha256:record.timetableSourceSha256,rawEndpointClippingProof:record.rawEndpointClippingProof,lineId:record.routeVariant?record.lineId:undefined,routeVariant:record.routeVariant,sourceSpans:record.sourceSpans,junctionProof:record.junctionProof,...(record.priorRawTrackIds?{priorRawSourceSha256:record.priorRawSourceSha256,priorRawTrackIds:record.priorRawTrackIds,verification:record.verification,sourcePolylineMaxDeviationMetres:record.sourcePolylineMaxDeviationMetres}:null)};
   const same=traces.find(edge=>edge.sourceProof&&edge.a===a&&edge.b===b&&edge.names.includes(family)&&edge.routeVariant===record.routeVariant&&JSON.stringify(edge.points)===JSON.stringify(points));
   if(same){if(same.from!==from)delete same.from;same.sourceProof.directions.push(directionProof);continue;}
   traces.push({a,b,names:[family],from,routeVariant:record.routeVariant,points,gaps,matched:true,verified:1,stationTrackAnchors:exact?[source[0],source.at(-1)]:[JSON.stringify(start)!==JSON.stringify(source[0])?source[0]:null,JSON.stringify(end)!==JSON.stringify(source.at(-1))?source.at(-1):null],strictSource:exact||undefined,sourceProof:{geoSha256:record.geometrySourceSha256,sourcePathIds:record.sourcePathIds,lineId:record.lineId,directions:[directionProof]}});
@@ -355,7 +358,62 @@ for(const edge of traces){
   display.add(edge.points.slice(start),{family});
 }
 const displayGeometry=railDisplayStroke(display.paths);
-fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, currentMetroSource:currentProof?.source, geographicPending, geometry, traces, displayGeometry }));
+fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, currentMetroSource:currentProof?.source,draftMetroSource:draftProof?.source, geographicPending, geometry, traces, displayGeometry }));
+// Unopened routes are a separate display layer. They never enter METRO_LINES,
+// METRO_SCHED, station service DB, route search, or train movement calculations.
+const draftLines=[];
+for(const draft of context.NIMBI_METRO_DRAFT_LINES||[]){
+ const {name,stations:names,stationIds:ids,geo:coords,xy:schematic}=draft;
+ if(draft.active!==false||lines.some(l=>l.name===name)||schedule[name]||names.length!==ids.length||names.length!==coords.length||names.length!==schematic.length)throw Error('Invalid inactive metro route '+name);
+ const byId=new Map(currentGeo.stations.map(s=>[s.id,s])),draftLayout={};
+ const base=schematic.map(guidePoint);
+ const sharedFor=(n,i)=>{const s=stations[n],g=coords[i],activeXY=s?.game?.xy??s?.xy;return !!(s&&(s.game?.id===ids[i]||(!s.game?.id&&activeXY&&Math.hypot((activeXY[0]-g[0])*88000,(activeXY[1]-g[1])*111000)<10))&&layout[n]);};
+ const anchors=names.flatMap((n,i)=>sharedFor(n,i)?[{i,delta:layout[n].map((v,k)=>v-base[i][k])}]:[]);
+ const stationRows=names.map((n,i)=>{
+  const source=byId.get(ids[i]),g=coords[i];
+  if(!source||Math.abs(g[0]-source.lon)>1e-5||Math.abs(g[1]-source.lat)>1e-5)throw Error('Draft station source identity mismatch '+n);
+  const shared=sharedFor(n,i),prev=anchors.filter(a=>a.i<i).at(-1),next=anchors.find(a=>a.i>i);
+  const delta=prev&&next?prev.delta.map((v,k)=>v+(next.delta[k]-v)*(i-prev.i)/(next.i-prev.i)):prev?prev.delta.map(v=>v*Math.max(0,1-(i-prev.i)/12)):next?next.delta.map(v=>v*Math.max(0,1-(next.i-i)/12)):[0,0];
+  const ideal=shared?layout[n]:base[i].map((v,k)=>Math.round(v+delta[k]));
+  let point=ideal;
+  if(!shared){
+   const occupied=[...Object.values(layout),...Object.values(draftLayout)];
+   const options=[];for(let x=-20;x<=20;x++)for(let y=-20;y<=20;y++)options.push([ideal[0]+x,ideal[1]+y]);
+   options.sort((a,b)=>Math.hypot(a[0]-ideal[0],a[1]-ideal[1])-Math.hypot(b[0]-ideal[0],b[1]-ideal[1]));
+   point=options.find(p=>occupied.every(q=>Math.hypot(p[0]-q[0],p[1]-q[1])>=4))??ideal;
+  }
+  draftLayout[n]=point;
+  return {name:n,stationName:draft.stationNames?.[i]??n,id:ids[i],geo:g,layout:point,sharedActive:!!shared};
+ });
+ // Keep the inactive schematic coherent without moving existing active interchange markers.
+ for(let pass=0;pass<4;pass++)for(let i=0;i<stationRows.length;i++){
+  const s=stationRows[i];if(s.sharedActive)continue;
+  const original=draftLayout[s.name],neighbor=[stationRows[i-1],stationRows[i+1]].filter(Boolean).map(r=>draftLayout[r.name]);
+  const cost=p=>neighbor.reduce((sum,q)=>{const x=Math.abs(p[0]-q[0]),y=Math.abs(p[1]-q[1]),d=Math.min(x,y),r=Math.abs(x-y);return sum+(d&&r&&(d===1||r===1)?25:0)+.03*Math.hypot(x,y);},.4*Math.hypot(p[0]-original[0],p[1]-original[1]));
+  const occupied=[...Object.values(layout),...Object.entries(draftLayout).filter(([n])=>n!==s.name).map(([,p])=>p)];
+  let best=original,bestCost=cost(original);
+  for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++){
+   const p=[original[0]+dx,original[1]+dy];if(occupied.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<4))continue;
+   const v=cost(p);if(v<bestCost){best=p;bestCost=v;}
+  }
+  draftLayout[s.name]=s.layout=best;
+ }
+ const fakeLine={name,routes:[{stations:names,xy:names.map(n=>draftLayout[n])}]};
+ const schematicPaths=diagramPaths([fakeLine],draftLayout),geoPaths=[];
+ const proof=draftProof;
+ if(proof?.source?.timetableSha256!==draft.source?.sha256)throw Error('종료되지 않은 노선의 게임 정의 원본 불일치 '+name);
+ const proofRows=validDraftSegments.filter(r=>String(r.lineId??r.sourceLineId)===String(draft.sourceLineId));
+ const keyset=new Set();
+ for(const r of proofRows){
+  const a=String(r.aID??r.a),b=String(r.bID??r.b),i=ids.indexOf(a),j=ids.indexOf(b);
+  if(i<0||j<0||Math.abs(i-j)!==1||r.points.length<2||!r.sourcePathIds?.length)throw Error('Draft proof is not a defined adjacent route');
+  const key=[a,b].sort().join('|');if(keyset.has(key))continue;
+  // The shared Railrink validator above already verifies exact source spans and cells.
+  keyset.add(key);geoPaths.push({a:stationRows[i].name,b:stationRows[j].name,points:r.points,sourcePathIds:r.sourcePathIds});
+ }
+ const geoPending=ids.slice(1).flatMap((id,i)=>keyset.has([id,ids[i]].sort().join('|'))?[]:[{a:names[i],b:names[i+1]}]);
+ draftLines.push({name,region:draft.region,color:draft.color,sourceLineId:draft.sourceLineId,active:false,status:'미운행',source:draft.source,geometrySource:proof?.source,stations:stationRows,schematicPaths,geoPaths,geoPending});
+}
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],
@@ -384,6 +442,7 @@ fs.writeFileSync(
     mapSource,
     currentMetroSource:currentProof?.source,
     geographicPending,
+    draftLines,
     stations,
     events,
     lines,

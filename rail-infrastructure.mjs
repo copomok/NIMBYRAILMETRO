@@ -3,10 +3,10 @@
 // Current source export uses a six-decimal coordinate grid. Multi-feature
 // geometry is only accepted when contiguous spans share the SAME exported cell.
 // It is a physical display overlay, never a routing graph edge.
-function validateCurrentMetroSpans(segment,geo){
+function validateCurrentMetroSpans(segment,geo,draft=false){
  const {points,sourcePathIds,sourceSpans,priorRawTrackIds,priorRawSourceSha256,junctionProof}=segment;
  if(!Array.isArray(sourceSpans)||sourceSpans.length!==sourcePathIds.length||
-    !Array.isArray(priorRawTrackIds)||priorRawTrackIds.length<2||!/^[0-9a-f]{64}$/.test(priorRawSourceSha256||'')||
+    (!draft&&(!Array.isArray(priorRawTrackIds)||priorRawTrackIds.length<2||!/^[0-9a-f]{64}$/.test(priorRawSourceSha256||'')))||
     !Array.isArray(junctionProof)||junctionProof.length!==sourceSpans.length-1)throw Error('Current metro multi-source evidence missing');
  const cell=p=>p.map(x=>Math.round(x*1e6));
  const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===2&&b.length===2&&a.every((v,i)=>v===b[i]);
@@ -22,7 +22,8 @@ function validateCurrentMetroSpans(segment,geo){
   if(i){
    const prev=sourceSpans[i-1],proof=junctionProof[i-1];
    if(!same(prev.exitCell,span.entryCell)||!same(proof.cell,span.entryCell)||proof.fromPathId!==prev.sourcePathId||proof.toPathId!==span.sourcePathId||
-      !Array.isArray(proof.rawTrackIds)||proof.rawTrackIds.length<2||!proof.rawTrackIds.every(id=>priorRawTrackIds.includes(id))||!proof.rawTrackIds.slice(1).every((id,j)=>Math.abs(priorRawTrackIds.indexOf(id)-priorRawTrackIds.indexOf(proof.rawTrackIds[j]))===1))throw Error('Unproven current metro feature junction');
+      (!draft&&(!Array.isArray(proof.rawTrackIds)||proof.rawTrackIds.length<2||!proof.rawTrackIds.every(id=>priorRawTrackIds.includes(id))||!proof.rawTrackIds.slice(1).every((id,j)=>Math.abs(priorRawTrackIds.indexOf(id)-priorRawTrackIds.indexOf(proof.rawTrackIds[j]))===1)))||
+      (draft&&(!(proof.projectionDiscrepancyMetres>=0&&proof.projectionDiscrepancyMetres<=.1)||!(proof.turnAngleDeg>=0&&proof.turnAngleDeg<=3))))throw Error('Unproven current metro feature junction');
   }
   if(geo){
    const source=geo.tracks[span.sourcePathId];
@@ -56,15 +57,28 @@ export function currentMetroSegments(proof,geo=null,revision=null) {
  });
 }
 
+// Draft rail is map-only: current source spans, no operating route or platform claim.
+export function draftMetroSegments(proof,geo=null){
+ if(!proof)return [];
+ if(!proof.source?.geoSha256||!proof.source?.timetableSha256||!Array.isArray(proof.segments))throw Error('Draft metro source provenance missing');
+ if(geo&&proof.source.geoSha256!==geo.source.sha256)throw Error('Draft metro source mismatch');
+ for(const s of proof.segments){
+  if(s.active!==false||!Array.isArray(s.points)||s.points.length<2||!s.points.every(p=>p.length===2&&p.every(Number.isFinite))||!Array.isArray(s.sourcePathIds)||!s.sourcePathIds.length||!s.sourcePathIds.every(id=>Number.isInteger(id)&&id>=0))throw Error('Invalid inactive metro geometry');
+  validateCurrentMetroSpans(s,geo,true);
+ }
+ return proof.segments;
+}
+
 // Both maps consume the same physical layers. Display repairs never become routing edges.
-export function railLayers(geometry,mainline,currentMetro=null) {
+export function railLayers(geometry,mainline,currentMetro=null,draftMetro=null) {
   const paths=rows=>(rows||[]).map(r=>r.geometry).filter(p=>Array.isArray(p)&&p.length>1);
   const topologyGeometry=paths(mainline?.topologyLinks);
   const recoveredDisplayGeometry=paths(mainline?.recoveredDisplayTracks);
   const routingGeometry=topologyGeometry.length ? geometry.concat(topologyGeometry) : geometry;
   const renderGeometry=recoveredDisplayGeometry.length ? routingGeometry.concat(recoveredDisplayGeometry) : routingGeometry;
   const metroGeometry=currentMetroSegments(currentMetro).map(segment=>segment.points);
-  return {geometry,topologyGeometry,recoveredDisplayGeometry,routingGeometry,metroGeometry,renderGeometry:renderGeometry.concat(metroGeometry)};
+  const draftMetroGeometry=draftMetroSegments(draftMetro).map(segment=>segment.points);
+  return {geometry,topologyGeometry,recoveredDisplayGeometry,routingGeometry,metroGeometry,draftMetroGeometry,renderGeometry:renderGeometry.concat(metroGeometry,draftMetroGeometry)};
 }
 
 // Use source coordinates, not indices in the save. These are physical tracks, independent of services.
