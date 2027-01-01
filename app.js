@@ -32,7 +32,7 @@ function fitPanel() {
 fitPanel();
 new ResizeObserver(fitPanel).observe(navBar);
 import {
-  indexSharedRails, railOffsets, travelProgress, stationApproaches, platformLane, platformOffset, boardColumns,
+  indexSharedRails, projectRail, railOffsets, travelProgress, stationApproaches, platformLane, platformOffset, boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -1281,11 +1281,11 @@ function paintNetwork(ctx, project, w, h, z, accepts = () => true) {
       const sign=end ? -side : side;
       names.sort((a,b)=>sign*(order.indexOf(a)-order.indexOf(b)));
     }
-    const useRails=!edge.strictSource&&z>=4000 && edge.ends?.[0] && edge.ends[1];
+    const useRails=z>=4000 && edge.ends?.[0] && edge.ends[1];
     const path = (useRails ? edge.rawPoints : edge.points).map(project);
     stops.add(edge.a);
     stops.add(edge.b);
-    const offsetAt=edge.strictSource?()=>0:railOffsets(edge,names,width,accepts);
+    const offsetAt=railOffsets(edge,names,width,accepts);
     for (const [i,name] of names.entries()) {
       visible.add(name);
       const offset = (i-(names.length-1)/2)*(width+1);
@@ -1303,7 +1303,7 @@ function paintNetwork(ctx, project, w, h, z, accepts = () => true) {
         return [x-dy*k,y+dx*k];
       });
       const stroke=useRails
-        ? platformLane(edge,name,path,lane,z,accepts) : {lane,gaps:edge.gaps};
+        ? platformLane(edge,name,path,lane,z,accepts) : {lane,gaps:edge.strictSource?[]:edge.gaps};
       stroke.color=lines[name].color;
       strokes.push(stroke);
       if (!lanes.has(edge)) lanes.set(edge,new Map());
@@ -1951,10 +1951,7 @@ function loadTracks() {
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
-      for (const edge of payload.traces) {
-        edge.points=edge.points.map(mercator);
-        if(edge.stationTrackAnchors)edge.stationTrackAnchors=edge.stationTrackAnchors.map(p=>p&&mercator(p));
-      }
+      payload.traces=payload.traces.map(edge=>projectRail(edge,stations));
       platformGroups=stationApproaches(payload.traces,stations);
       indexSharedRails(payload.traces);
       for (const edge of payload.traces) {
@@ -2478,15 +2475,28 @@ function setupMap() {
     c.dataset.draftStationCount=String(drafts.reduce((n,d)=>n+d.stations.length,0));
     for(const draft of drafts){
       ctx.save();ctx.globalAlpha=draftFocused?1:.72;
-      const paths=geo?draft.geoPaths.map(r=>r.points.map(mercator)):Object.values(draft.schematicPaths);
+      const bars=new Map();
+      let paths=geo?draft.geoPaths.map(r=>r.points.map(mercator)):Object.values(draft.schematicPaths);
+      if(geo && z>=22000) {
+        const edges=draft.geoPaths.map((r,i)=>({...r,names:[draft.name],points:paths[i],gaps:[],matched:true}));
+        stationApproaches(edges);
+        paths=edges.map(edge=>{
+          const path=edge.rawPoints.map(projectPoint);
+          const stroke=platformLane(edge,draft.name,path,path,z,()=>true);
+          stroke.bars.forEach((bar,i)=>bars.set(i?edge.b:edge.a,new Map([[draft.name,{...bar,line:draft.name,color:draft.color}]])));
+          return stroke.lane;
+        });
+      }
       for(const [width,color] of [[laneWidth+2,"#676b58"],[laneWidth,draft.color]]){
-       ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash([7,5]);for(const path of paths)trace(path.map(projectPoint));
+       ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash([7,5]);for(const path of paths)trace(bars.size?path:path.map(projectPoint));
       }
       ctx.setLineDash([]);
+      if(bars.size) drawPlatforms(ctx,bars);
       for(const s of draft.stations){
        const [x,y]=projectPoint(geo?mercator(s.geo):s.layout);
        if(x<0||x>w||y<0||y>h)continue;
        if(s.sharedActive&&!draftFocused)continue;
+       if(bars.has(s.name)){platformLabel(ctx,s.stationName,bars.get(s.name),draft.name);continue;}
        ctx.beginPath();ctx.arc(x,y,draftFocused?3.8:2.6,0,Math.PI*2);ctx.fillStyle=paper;ctx.fill();ctx.lineWidth=1.8;ctx.strokeStyle="#676b58";ctx.stroke();
        if(draftFocused||detail){ctx.font="600 11px system-ui";ctx.fillStyle=ink;ctx.strokeStyle=paper;ctx.lineWidth=3;ctx.strokeText(s.stationName,x+6,y-5);ctx.fillText(s.stationName,x+6,y-5);}
       }

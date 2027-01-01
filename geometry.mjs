@@ -484,7 +484,7 @@ function platformGroups(edges) {
         const dot=Math.cos(a-b);
         if (dot<best) { first=a; second=b; best=dot; }
       }
-      const angle=best>.99 ? first : Math.atan2(Math.sin(first)-Math.sin(second),
+      const angle=best>0 ? first : Math.atan2(Math.sin(first)-Math.sin(second),
         Math.cos(first)-Math.cos(second));
       // 방향이 비슷해도 떨어진 선로에서는 각자의 진입 각도를 유지한다.
       let axis=axes.find(g=>Math.abs(Math.cos(g.angle-angle))>.88 &&
@@ -599,6 +599,28 @@ export function platformOffset(group,line,z,accepts) {
     positions[i]=Math.max(positions[i],positions[i-1]+(width+5)*Math.min(1,z/22000));
   const across=positions[slots.indexOf(slot)]+middle-positions.reduce((a,b)=>a+b,0)/positions.length;
   return {dx:along*u-across*v,dy:along*v+across*u,width,parts:slot.length,offset,half};
+}
+
+// 원본 검증 좌표와 화면용 좌표를 분리한다. 상·하행이 서로 다른 위치에서
+// 잘려도 같은 승강장의 모든 진입부는 동일한 기준점으로 투영해야 한다.
+export function projectRail(edge,stations) {
+  const points=edge.points.map(mercator);
+  const stationTrackAnchors=edge.stationTrackAnchors?.map(p=>p&&mercator(p));
+  if (!edge.strictSource) return {...edge,points,stationTrackAnchors};
+  const gaps=[];
+  for (const end of [0,1]) {
+    const station=stations[end?edge.b:edge.a];
+    const center=mercator(station.game?.xy ?? station.xy);
+    if (center.every((x,k)=>x===points.at(end?-1:0)[k])) continue;
+    if (end) {
+      gaps.push([points.length-1,points.length]);
+      points.push(center);
+    } else {
+      gaps.push([0,1]);
+      points.unshift(center);
+    }
+  }
+  return {...edge,points,stationTrackAnchors,gaps};
 }
 
 export function stationApproaches(edges,stations={}) {
@@ -774,7 +796,7 @@ export function platformLane(edge, line, path, lane, z, accepts) {
   }
   indices.push(points.length);
   add(path.length-2,1);
-  return {lane:points,bars,gaps:edge.gaps.flatMap(([a,b])=>{
+  return {lane:points,bars,gaps:edge.strictSource ? [] : edge.gaps.flatMap(([a,b])=>{
     if (a>=first && b<=last) return [[indices[a],indices[b]]];
     const end=Number(a!==0), {x,y,width}=bars[end];
     const p=path[end?a:b];

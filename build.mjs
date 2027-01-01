@@ -2,7 +2,7 @@ import { metroTraces, bridge } from "./metro-traces.mjs";
 import { scenery } from "./scenery.mjs";
 import { diagramRivers } from "./rivers.mjs";
 import { matchMetroStops, metroShapes } from "./source-map.mjs";
-import { diagram, diagramPaths, guideLayers,guidePoint } from "./layout.mjs";
+import { alignExtensions, diagram, diagramPaths, guideLayers,guidePoint } from "./layout.mjs";
 import fs from "node:fs";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
@@ -264,6 +264,7 @@ if(currentProof?.strictFamilies?.length&&priorMetro){
   next[n]=best;
  }
  layout=next;rivers=old.rivers;landscape=old.scenery;
+ alignExtensions(layout);
 }
 const mapSource = latestMap.source.sha256;
 const fresh=currentMetroSegments(currentProof,currentGeo,currentRevision);

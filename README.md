@@ -70,3 +70,9 @@ python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 창 너비 960px부터 왼쪽 탐색 메뉴와 분할 화면을 사용합니다. 더 좁은 창에서는 하단 탭과 모바일 정보창으로 전환합니다. Ctrl+K 또는 ⌘K로 검색하고 방향키와 Enter로 역을 선택합니다.
 
 화면을 수정할 때는 `node package.mjs`로 빌드한 뒤 같은 정적 서버 주소를 `URL`에 지정하고 `python tests/desktop.py`와 `python tests/browser.py`를 모두 실행합니다. PC에서는 지도와 정보창을 열어 둔 채 창 크기를 바꾸고 모바일에서는 터치 조작과 오프라인 검색을 확인합니다.
+
+### DOT 선로와 역 추가 시 확인 사항
+
+- 원본 운행 경로와 검증 좌표는 보존하고, 운행 선로는 모두 `projectRail` → `stationApproaches` → `platformLane`을 거쳐 표시합니다. `strictSource`도 승강장 렌더링과 연결 검사에 포함합니다.
+- 새 역과 순서가 변경된 기존 역의 앞뒤 구간을 함께 검토합니다. 자동 배치에서 선로가 되돌아가면 `layout.mjs`의 `alignExtensions`에서 해당 구간 좌표를 함께 조정합니다.
+- `node package.mjs` 후 `node --test tests/*.mjs`로 역 순서, 중복 좌표, 선로와 다른 역의 겹침, 양방향 승강장 중심 및 역 주변 급회전을 검사합니다. PC와 모바일의 전체 지리 지도와 역 상세 지도에서 확대해 확인합니다.

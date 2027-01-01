@@ -935,7 +935,7 @@ test("구로역 진입 선형과 승강장 축을 정렬하고 모든 역의 끝
   }
 });
 
-import { platformLane } from "../geometry.mjs";
+import { platformLane, projectRail } from "../geometry.mjs";
 test("병행 승강장 간격과 앞뒤 진입선 접선이 확대 배율과 무관하게 유지된다",()=>{
   const points=Array.from({length:21},(_,i)=>[i*.0005,0]);
   const edges=[0,1].map(i=>({a:i?"C":"A", b:"B", names:i?["Y","X"]:["X","Y"],
@@ -1005,13 +1005,12 @@ test("곡선 승강장의 양쪽 선로가 동일한 중심과 휘어진 승강�
 });
 
 test("환승역의 노선별 원본 진입점과 화면 승강장 중심 일치 및 양방향 연결",()=>{
-  const edges=tracks.traces.map(e=>({...e,points:e.points.map(mercator)}));
+  const edges=tracks.traces.map(e=>projectRail(e,data.stations));
   const groups=stationApproaches(edges);
   const centers=new Map();
   const z=93000;
   for (const edge of edges) {
-    if(edge.strictSource)continue; // strict current source passes use physical endpoints, not synthetic platform bars
-    const path=edge.points.map(p=>p.map(x=>x*z));
+    const path=edge.rawPoints.map(p=>p.map(x=>x*z));
     for (const line of edge.names) {
       const {bars}=platformLane(edge,line,path,path,z,()=>true);
       bars.forEach(({x,y},i)=>{
@@ -1523,4 +1522,38 @@ test("충청선 새 시간표 108개 운행과 최종 구성–서청주 양방�
  assert.equal(data.currentMetroSource.timetableOverrides['충청선'],'f6b3585fa1a8791633280cd29a04cf6b1663d53f33fab16c422fa67a1f2ca9e3');
  const rows=tracks.traces.filter(e=>e.names.includes('충청선')&&e.a==='구성'&&e.b==='서청주');assert.equal(rows.length,2);
  for(const e of rows){assert.ok(e.strictSource);assert.deepEqual(e.gaps,[]);const d=e.sourceProof.directions[0];assert.equal(d.timetableSourceSha256,data.currentMetroSource.timetableOverrides['충청선']);assert.ok(d.rawEndpointClippingProof);}
+});
+
+test("연장 구간의 신규 역이 본선을 따라 순서대로 배치된다",()=>{
+  for(const names of [["암사","천호공원","천호"],["상일동","명일","생태공원"],
+    ["오금","둔촌","중앙보훈병원","생태공원"],["서청주","구성","내수","증평"]]){
+    const p=names.map(n=>data.layout[n]);
+    for(let i=2;i<p.length;i++){
+      const [a,b,c]=p.slice(i-2,i+1);
+      assert.ok((b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1])>0,names.join("–"));
+    }
+  }
+});
+
+test("새 원본 선로의 확대 승강장과 진입 곡선이 이어지고 역행하지 않는다",()=>{
+  const edges=tracks.traces.map(e=>projectRail(e,data.stations));
+  stationApproaches(edges,data.stations);
+  for(const edge of edges.filter(e=>e.sourceProof)){
+    const z=93000,path=edge.rawPoints.map(p=>p.map(x=>x*z));
+    const {lane,bars}=platformLane(edge,edge.names[0],path,path,z,()=>true);
+    const label=edge.a+"–"+edge.b;
+    for(const [i,b] of bars.entries()){
+      assert.ok(b.displayHalf>0,label);
+      assert.deepEqual(lane.at(i?-1:0),[b.x,b.y],label);
+    }
+    let prev;
+    for(let i=1;i<lane.length;i++){
+      const v=lane[i].map((x,j)=>x-lane[i-1][j]),n=Math.hypot(...v);
+      if(n<.1)continue;
+      const dir=v.map(x=>x/n);
+      if(prev && bars.some(b=>Math.hypot(b.x-lane[i][0],b.y-lane[i][1])<z*.005))
+        assert.ok(dir[0]*prev[0]+dir[1]*prev[1]>.7,label);
+      prev=dir;
+    }
+  }
 });
