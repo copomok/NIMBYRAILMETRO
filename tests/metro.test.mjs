@@ -890,14 +890,16 @@ test("전체 노선별 역간 선형과 보완 범위 검증", () => {
     for (let i=1;i<s.length;i++) if (s[i-1]!==s[i])
       expected.add(JSON.stringify([l.name,...[s[i-1],s[i]].sort()]));
   const xy=n=>data.stations[n].game?.xy ?? data.stations[n].xy;
-  for (const {a,b,points,gaps,names,matched} of tracks.traces) {
+  for (const {a,b,points,gaps,names,matched,strictSource,stationTrackAnchors} of tracks.traces) {
     for (const name of names) actual.add(JSON.stringify([name,a,b]));
-    assert.deepEqual(points[0],xy(a));
-    assert.deepEqual(points.at(-1),xy(b));
+    if(strictSource){assert.deepEqual(points[0],stationTrackAnchors[0]);assert.deepEqual(points.at(-1),stationTrackAnchors[1]);assert.deepEqual(gaps,[]);}else{
+    assert.deepEqual(points[0],xy(a));assert.deepEqual(points.at(-1),xy(b));}
     for (const [i,j] of gaps) assert.ok(i>=0 && j>i+1 && j<points.length);
     if (!matched) assert.deepEqual(gaps,[[0,points.length-1]]);
   }
-  assert.deepEqual(actual,expected);
+  const pending=new Set((tracks.geographicPending||[]).map(e=>JSON.stringify([e.line,e.a,e.b])));
+  assert.ok([...pending].every(k=>expected.has(k)&&!actual.has(k)));
+  assert.deepEqual(new Set([...actual,...pending]),expected);
   assert.ok(tracks.traces.filter(t=>t.matched).length>tracks.traces.length*.8);
 });
 
@@ -1008,6 +1010,7 @@ test("환승역의 노선별 원본 진입점과 화면 승강장 중심 일치 
   const centers=new Map();
   const z=93000;
   for (const edge of edges) {
+    if(edge.strictSource)continue; // strict current source passes use physical endpoints, not synthetic platform bars
     const path=edge.points.map(p=>p.map(x=>x*z));
     for (const line of edge.names) {
       const {bars}=platformLane(edge,line,path,path,z,()=>true);
@@ -1086,6 +1089,12 @@ test("역쌍이 다른 합류 노선도 반대 순서의 동일 원본 선분에
 
 test("충청선 서대전 북쪽 삼각선과 회덕 양 방면 홈의 접속",()=>{
   const rows=tracks.traces.filter(e=>e.names.includes("충청선"));
+  if(tracks.geographicPending?.length){
+    for(const [a,b] of [["대전","서대전"],["서대전","회덕"],["와동(대전)","회덕"]]){
+      assert.ok(tracks.geographicPending.some(e=>e.line==="충청선"&&e.a===a&&e.b===b));
+      assert.ok(!rows.some(e=>e.a===a&&e.b===b));
+    }return;
+  }
   const link=rows.find(e=>e.a==="대전" && e.b==="서대전");
   assert.ok(link.points.some(([x,y])=>x===127.418347 && y===36.344806));
   assert.ok(!link.points.some(([x,y])=>x>127.416 && x<127.424 && y<36.33));
@@ -1203,6 +1212,7 @@ test("대형역 승강장 표시는 메트로 시간표의 방면과 저장본 �
   const names=new Set();
   for(const edge of tracks.traces)for(const [end,anchor] of (edge.stationTrackAnchors||[]).entries()){
     if(!anchor)continue;
+    if(edge.strictSource){assert.deepEqual(anchor,edge.points[end?edge.points.length-1:0]);continue;}
     const station=end?edge.b:edge.a;
     const gap=edge.gaps.find(([a,b])=>end?b===edge.points.length-1:a===0);
     assert.ok(edge.matched&&gap);
@@ -1372,8 +1382,9 @@ test("전남선 나산–함평은 동일 저장본의 접속과 나산 공유 �
 
 test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보간하고 원본 매칭으로 승격하지 않는다",()=>{
   const approx=tracks.traces.filter(e=>e.approximation);
-  assert.equal(approx.length,12);
-  assert.equal(approx.filter(e=>e.approximation.kind==="shared-preview").length,11);
+  const retired=data.lines.some(l=>l.name==="강남선")?1:0;
+  assert.equal(approx.length,12-retired);
+  assert.equal(approx.filter(e=>e.approximation.kind==="shared-preview").length,11-retired);
   assert.equal(approx.filter(e=>e.approximation.kind==="endpoint-interpolation").length,1);
   const distance=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
   for(const e of approx){
@@ -1385,7 +1396,7 @@ test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보�
     assert.ok(len<distance(e.points[0],e.points.at(-1))*1.9);
     assert.ok(e.points.every(p=>p.every(Number.isFinite)));
   }
-  assert.equal(approx.find(e=>e.a==="성도아파트").verified,0);
+  if(!retired)assert.equal(approx.find(e=>e.a==="성도아파트").verified,0);
   assert.equal(approx.find(e=>e.a==="국사봉").approximation.kind,"endpoint-interpolation");
 });
 
@@ -1410,7 +1421,8 @@ test("1월 검증 전철 선형은 해당 개편 시간표와 원본 좌표를 �
  assert.deepEqual(data.currentMetroSource,tracks.currentMetroSource);
  assert.notEqual(data.currentMetroSource.geoSha256,data.mapSource);
  const rows=tracks.traces.filter(e=>e.sourceProof);
- assert.equal(rows.flatMap(e=>e.sourceProof.directions).length,6);
+ assert.ok(rows.flatMap(e=>e.sourceProof.directions).length>=6);
+ assert.equal(rows.filter(e=>!e.strictSource).flatMap(e=>e.sourceProof.directions).length,6);
  const ids={구성:"562950043533313",부평시장:"562950017581057"};
  for(const [name,id] of Object.entries(ids)){
   assert.equal(data.stations[name].game.id,id);
@@ -1419,11 +1431,21 @@ test("1월 검증 전철 선형은 해당 개편 시간표와 원본 좌표를 �
  assert.ok(!data.stations["센트럴뷰1차 아파트"]);
  for(const e of rows){
   assert.equal(e.sourceProof.geoSha256,data.currentMetroSource.geoSha256);
-  assert.ok(e.matched&&e.verified&&e.names.every(n=>["청주선","인천종단선"].includes(n)));
+  assert.ok(e.matched&&e.verified&&e.names.every(n=>["청주선","인천종단선","교하선","충청선","노원선","동부선","서산선","남북선","강남선"].includes(n)));
   assert.ok(e.gaps.every(([a,b])=>a===0||b===e.points.length-1));
   const first=e.gaps.find(([a])=>a===0)?.[1]??0,last=e.gaps.find(([,b])=>b===e.points.length-1)?.[0]??e.points.length-1;
   const segment=e.points.slice(first,last+1);
   assert.ok(tracks.geometry.some(path=>JSON.stringify(path)===JSON.stringify(segment)||JSON.stringify(path.slice().reverse())===JSON.stringify(segment)));
   for(const d of e.sourceProof.directions)assert.ok(Math.abs(d.actualMetres-d.expectedLegMetres)<Math.max(350,d.expectedLegMetres*.17));
  }
+});
+
+import {mapTrainPoint} from "../geometry.mjs";
+test("미확인 지리 선형은 운행 중 위치나 경로를 가상 직선으로 표시하지 않는다",()=>{
+ assert.deepEqual(mapTrainPoint([],10,20,9,[4,5]),[4,5]);
+ assert.equal(mapTrainPoint([],10,20,15,[4,5]),null);
+ assert.equal(mapTrainPoint([],10,20,20,[4,5]),null);
+ const path=[[0,0],[0,10],[10,10]];
+ assert.deepEqual(mapTrainPoint(path,10,20,15,[4,5]),[0,10]);
+ for(const p of tracks.geographicPending||[])assert.ok(!tracks.traces.some(e=>e.a===p.a&&e.b===p.b&&e.names.includes(p.line)));
 });

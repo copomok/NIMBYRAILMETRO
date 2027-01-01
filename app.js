@@ -36,7 +36,7 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
-  jongnoLanes, mercator, alongPath, mappedStops,
+  jongnoLanes, mercator, alongPath, mappedStops, mapTrainPoint,
   stationPath,
   laneSpacing,
   diagramSegments,
@@ -1281,11 +1281,11 @@ function paintNetwork(ctx, project, w, h, z, accepts = () => true) {
       const sign=end ? -side : side;
       names.sort((a,b)=>sign*(order.indexOf(a)-order.indexOf(b)));
     }
-    const useRails=z>=4000 && edge.ends?.[0] && edge.ends[1];
+    const useRails=!edge.strictSource&&z>=4000 && edge.ends?.[0] && edge.ends[1];
     const path = (useRails ? edge.rawPoints : edge.points).map(project);
     stops.add(edge.a);
     stops.add(edge.b);
-    const offsetAt=railOffsets(edge,names,width,accepts);
+    const offsetAt=edge.strictSource?()=>0:railOffsets(edge,names,width,accepts);
     for (const [i,name] of names.entries()) {
       visible.add(name);
       const offset = (i-(names.length-1)/2)*(width+1);
@@ -1683,16 +1683,16 @@ function mapTrainPanel(t) {
     </section>
   </div>`;
 }
-function updateTrainPanel(t,p,stop,next,time) {
+function updateTrainPanel(t,p,stop,next,time,geographicMissing=false) {
   const card=$(".trainCard");
   if (!card) return;
   const eta=Math.ceil(next.a-time);
   const state=p.state==="정차" ? "정차 중" : p.state==="접근" ? "접근 중" : "운행 중";
-  const key=[p.i,state,eta,t.delay].join("/");
+  const key=[p.i,state,eta,t.delay,geographicMissing].join("/");
   if (card.dataset.status!==key) {
     card.dataset.status=key;
     card.querySelector(".trainProgress").innerHTML=`<strong>${esc(next.n)}까지 <em>${eta}분</em></strong>
-      <div><b>${state}</b> • ${clock(next.a)} 도착${t.delay ? " · "+t.delay+"분 지연" : ""}</div>`;
+      <div><b>${state}</b> • ${clock(next.a)} 도착${geographicMissing ? " · 지리 선형 확인 중" : ""}${t.delay ? " · "+t.delay+"분 지연" : ""}</div>`;
     const ends=card.querySelector(".trainEnds");
     const segment=card.querySelector(".trainSegment");
     if (Number(segment.dataset.index)+1===p.i &&
@@ -1799,6 +1799,7 @@ function mapPage() {
     "</div>" +
     cityBar() +
     '<div class=mapStage><canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
+    (mapMode==="지리"&&data.geographicPending?.length ? `<div role="status" class="mapPending">${focus ? esc(focus)+" · " : ""}일부 선형 확인 중: 노선도·시간표는 이용 가능하며 확인되지 않은 구간의 지리 경로와 열차 위치는 표시하지 않습니다.</div>`:"") +
     (mapMode === "지리" ? '<div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://github.com/southkorea/southkorea-maps" target="_blank" rel="noopener">통계청 2013</a></div>' : "") +
     (selected ? stationMenu(selected) : "") +
     "</div>" +
@@ -2378,6 +2379,7 @@ function setupMap() {
     const strokes = [];
     const corridor = jongnoLanes(edges, project, pitch);
     const curves = new Map();
+    const pendingSchematic=new Set((data.geographicPending||[]).map(p=>p.line+segmentKey(p.a,p.b)));
     function edgeCurve(name, key, path, spacing) {
       const id = name + key;
       if (!curves.has(id)) {
@@ -2398,6 +2400,7 @@ function setupMap() {
       if (journeys.has(id)) return journeys.get(id);
       const stops = stopPath(t, index);
       const path = [];
+      let previousStrict=false;
       for (let j = 1; j < stops.length; j++) {
         const a = stops[j - 1], b = stops[j];
         if (!pts[a] || !pts[b]) return [];
@@ -2409,7 +2412,11 @@ function setupMap() {
           const trace = table?.get(key+"|from:"+a) || (via && table?.get(key+"|서대전")) || table?.get(key);
           if (!trace?.names.includes(t.line)) return [];
           const lane=network?.lanes.get(trace)?.get(t.line) ?? trace.points.map(projectPoint);
-          path.push(...(a===trace.a ? lane : [...lane].reverse()));
+          const part=a===trace.a ? lane : [...lane].reverse();
+          // A multi-stop geographic journey may not join independent track anchors.
+          if((trace.strictSource||previousStrict)&&path.length&&Math.hypot(path.at(-1)[0]-part[0][0],path.at(-1)[1]-part[0][1])>1e-6)return [];
+          previousStrict=Boolean(trace.strictSource);
+          path.push(...part);
         } else {
           const edge = edges.get(key);
           if (!edge?.names.includes(t.line)) return [];
@@ -2449,16 +2456,16 @@ function setupMap() {
           : !focus || focus === name;
         const width = laneWidth;
         const curve = edgeCurve(name, key, path, spacing);
-        strokes.push({ name, curve, width, bright, signs:guides.get(name+key) });
+        strokes.push({ name, curve, width, bright, pending:pendingSchematic.has(name+key), signs:guides.get(name+key) });
       });
     }
-    for (const { name, curve, width, bright } of strokes.sort(
+    for (const { name, curve, width, bright,pending } of strokes.sort(
       (a, b) => Number(a.bright) - Number(b.bright),
     )) {
       ctx.globalAlpha = bright ? 1 : 0.15;
       ctx.strokeStyle = lines[name].color;
       ctx.lineWidth = width;
-      trace(curve);
+      ctx.setLineDash(pending?[5,5]:[]);trace(curve);ctx.setLineDash([]);
       for (let i = 1; i < curve.length; i++) {
         const [x, y] = curve[i - 1],
           [u, v] = curve[i],
@@ -2954,17 +2961,21 @@ function setupMap() {
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;
       ctx.lineJoin = "round";
-      const paths = picked.s.slice(1).map((_, i) => runPath(picked, i)).filter(p => p.length);
+      const paths = picked.s.slice(1).map((_, i) => {
+        const stops=stopPath(picked,i);
+        const pending=!geo&&stops.slice(1).some((n,j)=>pendingSchematic.has(picked.line+segmentKey(stops[j],n)));
+        return {path:runPath(picked,i),pending};
+      }).filter(p=>p.path.length);
       for (const [width, stroke] of [[12, paper], [8, color]]) {
         ctx.lineWidth = width;
         ctx.strokeStyle = stroke;
-        for (const path of paths) trace(path);
+        for (const {path,pending} of paths){ctx.setLineDash(pending?[5,5]:[]);trace(path);}ctx.setLineDash([]);
       }
       if (geo) {
         ctx.setLineDash([5, 7]);
         ctx.lineWidth = 2;
         ctx.strokeStyle = "white";
-        for (const path of paths) trace(path);
+        for(const {path} of paths)trace(path);
         ctx.setLineDash([]);
       }
       let last;
@@ -3048,10 +3059,9 @@ function setupMap() {
             }
           }
         }
-        const point = alongPath(path,0,1,travelProgress(stop.d,next.a,time)) ??
-          (time <= stop.d ? path[0] ?? xy(p.n) : null);
+        const point=mapTrainPoint(path,stop.d,next.a,time,xy(p.n));
         if (pickedTrip === t.id) {
-          updateTrainPanel(t,p,stop,next,time);
+          updateTrainPanel(t,p,stop,next,time,geo&&!path.length&&time>stop.d);
           if (point) {
             const centerTrain=()=>{
               const panel=$(".trainCard");

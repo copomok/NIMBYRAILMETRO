@@ -2788,3 +2788,5 @@ body[data-view="1"] main:has(.trainCard) > small { visibility:hidden; }
   .stationSheet .sheetGrip { cursor:pointer; }
   body[data-view="1"] > aside:not(:empty) { position:fixed; z-index:6; bottom:20px; left:calc(var(--side) + 20px); background:var(--paper); border-radius:12px; padding:12px; }
 }
+
+.mapPending { position:absolute; top:8px; left:8px; max-width:min(360px,calc(100% - 16px)); box-sizing:border-box; pointer-events:none; font-size:12px; line-height:1.35; padding:6px 10px; color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:8px; }

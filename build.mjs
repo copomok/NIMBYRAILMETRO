@@ -203,15 +203,69 @@ const {railLayers,railCorridors,stationTrackLimit,stationTrackProjection,createR
 const raw=latestMap.tracks.filter(p=>Array.isArray(p)&&p.length>1);
 const {routingGeometry,renderGeometry:geometry}=railLayers(raw,mainline,currentProof);
 const grid = diagram(lines);
-const { layout, rivers, scenery: landscape } = guideLayers(
+let { layout, rivers, scenery: landscape } = guideLayers(
   grid, diagramRivers(grid), scenery(grid, stations, lines),
 );
 // Extension changes the schematic optimiser's local placement. Keep the legacy
 // 문의 marker on the north bank of the schematic Geumgang (not geographic data).
 if(currentProof?.families.includes("청주선")&&JSON.stringify(layout.문의)==="[471,639]"&&!Object.values(layout).some(p=>JSON.stringify(p)==="[473,636]"))layout.문의=[473,636];
+// Preserve the established schematic for all existing stations and physical landmarks.
+// New stations are placed near their new schematic location without collisions or water.
+if(currentProof?.strictFamilies?.length&&priorMetro){
+ const oldLines=priorMetro.lines.map(l=>["청주선","인천종단선"].includes(l.name)?lines.find(n=>n.name===l.name):l);
+ correctGwangju(oldLines);
+ const oldGrid=diagram(oldLines),oldStations=mapStations({ ...priorMetro,lines:oldLines });
+ const old=guideLayers(oldGrid,diagramRivers(oldGrid),scenery(oldGrid,{...oldStations,...stations},oldLines));
+ if(JSON.stringify(old.layout.문의)==="[471,639]")old.layout.문의=[473,636];
+ const next={};
+ for(const n of Object.keys(layout))if(old.layout[n])next[n]=old.layout[n];
+ const clear=(p)=>{
+  if(Object.values(next).some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<4))return false;
+  let water=false;
+  for(const ring of [old.scenery.coast,...old.scenery.islands])for(let i=0;i<ring.length;i++){
+   const [a,b]=ring[i],[c,e]=ring.at(i-1);if((p[1]>b)!==(p[1]>e)&&p[0]<a+(c-a)*(p[1]-b)/(e-b))water=!water;
+  }
+  if(water)return false;
+  for(const r of old.rivers)for(let i=1;i<r.points.length;i++){
+   const [x,y]=r.points[i-1],dx=r.points[i][0]-x,dy=r.points[i][1]-y,t=Math.max(0,Math.min(1,((p[0]-x)*dx+(p[1]-y)*dy)/(dx*dx+dy*dy)));
+   if(Math.hypot(p[0]-x-t*dx,p[1]-y-t*dy)<1.4)return false;
+  }
+  return true;
+ };
+ for(const [n,base] of Object.entries(layout))if(!next[n]){
+  const candidates=[];for(let x=-20;x<=20;x++)for(let y=-20;y<=20;y++)candidates.push([base[0]+x,base[1]+y]);
+  candidates.sort((a,b)=>Math.hypot(a[0]-base[0],a[1]-base[1])-Math.hypot(b[0]-base[0],b[1]-base[1]));
+  const p=candidates.find(clear);if(!p)throw Error('신규 노선도 역 배치 '+n);next[n]=p;
+ }
+ // Reduce turns introduced by new branches without moving unrelated legacy nodes.
+ const triples=lines.flatMap(l=>l.routes.flatMap(r=>r.stations.slice(2).map((c,i)=>[r.stations[i],r.stations[i+1],c])));
+ const newNodes=Object.keys(next).filter(n=>!old.layout[n]);
+ for(let pass=0;pass<5;pass++)for(const n of newNodes){
+  const original=next[n],local=triples.filter(t=>t.includes(n));
+  if(!local.length)continue;
+  const cost=p=>{
+   next[n]=p;let score=.08*Math.hypot(p[0]-layout[n][0],p[1]-layout[n][1]);
+   for(const [a,b,c] of local){
+    const A=next[a],B=next[b],C=next[c],dx=B[0]-A[0],dy=B[1]-A[1],ex=C[0]-B[0],ey=C[1]-B[1];
+    const ca=(dx*ex+dy*ey)/(Math.hypot(dx,dy)*Math.hypot(ex,ey)||1);
+    score+=(ca<.5-1e-8?30:0)+2*(1-ca);
+    for(const [u,v] of [[dx,dy],[ex,ey]]){const d=Math.min(Math.abs(u),Math.abs(v)),a=Math.abs(Math.abs(u)-Math.abs(v));score+=(!u||!v||Math.abs(u)===Math.abs(v)?0:.6)+.08*Math.hypot(u,v)+(d&&a&&(d===1||a===1)?25:0);}
+   }
+   delete next[n];return score;
+  };
+  delete next[n];let best=original,bestCost=cost(original);
+  for(let dx=-8;dx<=8;dx++)for(let dy=-8;dy<=8;dy++){
+   const p=[original[0]+dx,original[1]+dy];if(!clear(p))continue;
+   const c=cost(p);if(c<bestCost){best=p;bestCost=c;}
+  }
+  next[n]=best;
+ }
+ layout=next;rivers=old.rivers;landscape=old.scenery;
+}
 const mapSource = latestMap.source.sha256;
 const fresh=currentMetroSegments(currentProof,currentGeo,currentRevision);
 const key=(line,a,b)=>JSON.stringify([line,...[a,b].sort()]);
+const strict=new Set(currentProof?.strictFamilies||[]);
 let traces;
 if(fresh.length&&priorMetro){
  // Compute unchanged geometry from the legacy route/coordinate snapshot, not
@@ -223,6 +277,10 @@ if(fresh.length&&priorMetro){
  traces=metroTraces(routingGeometry,legacyStations,priorMetro.lines,legacyVerified,metroShapes(routingGeometry,legacyStations,legacyVerified),railCorridors(raw),mapSource);
  const pairs=new Set(lines.flatMap(line=>line.routes.flatMap(({stations:s})=>s.slice(1).flatMap((n,i)=>n!==s[i]?[key(line.name,s[i],n)]:[]))));
  const selected=new Set(fresh.map(s=>key(s.family,s.from,s.to)));
+ for(const row of currentProof.pending||[]){
+  const r=currentRevision.lineRouteIds[row.family]?.find(r=>r.lineId===row.lineId&&r.stationIds.includes(row.a)&&r.stationIds.includes(row.b));
+  if(r)selected.add(key(row.family,r.stations[r.stationIds.indexOf(row.a)],r.stations[r.stationIds.indexOf(row.b)]));
+ }
  traces=traces.map(edge=>({...edge,names:edge.names.filter(line=>pairs.has(key(line,edge.a,edge.b))&&!selected.has(key(line,edge.a,edge.b)))})).filter(edge=>edge.names.length);
  const xy=n=>stations[n].game?.xy??stations[n].xy;
  for(const edge of traces){
@@ -243,15 +301,16 @@ if(fresh.length){
   const {family,from,to}=record, [a,b]=[from,to].sort();
   const source=from===a?record.points:[...record.points].reverse();
   const start=stations[a].game?.xy??stations[a].xy,end=stations[b].game?.xy??stations[b].xy;
-  const points=[start],gaps=[];
+  const exact=strict.has(family);
+  const points=exact?[...source]:[start],gaps=[];
   // The route is exact; ONLY local station marker offsets are visual gaps, not graph links.
-  if(JSON.stringify(start)!==JSON.stringify(source[0])){points.push(...bridge(start,source[0],null,source[1]));gaps.push([0,points.length-1]);}
-  points.push(...source.slice(1));
-  if(JSON.stringify(end)!==JSON.stringify(source.at(-1))){const i=points.length-1;points.push(...bridge(points[i],end,points[i-1],null));gaps.push([i,points.length-1]);}
+  if(!exact&&JSON.stringify(start)!==JSON.stringify(source[0])){points.push(...bridge(start,source[0],null,source[1]));gaps.push([0,points.length-1]);}
+  if(!exact)points.push(...source.slice(1));
+  if(!exact&&JSON.stringify(end)!==JSON.stringify(source.at(-1))){const i=points.length-1;points.push(...bridge(points[i],end,points[i-1],null));gaps.push([i,points.length-1]);}
   const directionProof={from,to,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres};
   const same=traces.find(edge=>edge.sourceProof&&edge.a===a&&edge.b===b&&edge.names.includes(family)&&JSON.stringify(edge.points)===JSON.stringify(points));
-  if(same){delete same.from;same.sourceProof.directions.push(directionProof);continue;}
-  traces.push({a,b,names:[family],from,points,gaps,matched:true,verified:1,stationTrackAnchors:[JSON.stringify(start)!==JSON.stringify(source[0])?source[0]:null,JSON.stringify(end)!==JSON.stringify(source.at(-1))?source.at(-1):null],sourceProof:{geoSha256:record.geometrySourceSha256,sourcePathIds:record.sourcePathIds,lineId:record.lineId,directions:[directionProof]}});
+  if(same){if(same.from!==from)delete same.from;same.sourceProof.directions.push(directionProof);continue;}
+  traces.push({a,b,names:[family],from,points,gaps,matched:true,verified:1,stationTrackAnchors:exact?[source[0],source.at(-1)]:[JSON.stringify(start)!==JSON.stringify(source[0])?source[0]:null,JSON.stringify(end)!==JSON.stringify(source.at(-1))?source.at(-1):null],strictSource:exact||undefined,sourceProof:{geoSha256:record.geometrySourceSha256,sourcePathIds:record.sourcePathIds,lineId:record.lineId,directions:[directionProof]}});
  }
 }
 for(const edge of traces){
@@ -269,6 +328,21 @@ for(const edge of traces){
   });
   if(anchors.some(Boolean))edge.stationTrackAnchors=anchors;
 }
+// If a published scheduled adjacency has no complete proof in either direction,
+// the geographic map intentionally has no coloured route/position for that pair.
+const geographicPending=[];
+for(const line of lines.filter(l=>strict.has(l.name))){
+ const keys=new Set();
+ for(const route of line.routes)for(let i=1;i<route.stations.length;i++){
+  const [a,b]=[route.stations[i-1],route.stations[i]].sort(),k=key(line.name,a,b);
+  if(a===b||keys.has(k))continue;keys.add(k);
+  const edges=traces.filter(e=>e.a===a&&e.b===b&&e.names.includes(line.name));
+  const has=n=>edges.some(e=>!e.from||e.from===n);
+  if(!has(a)||!has(b))geographicPending.push({line:line.name,a,b,reason:"선형 확인 중"});
+ }
+}
+const pendingKeys=new Set(geographicPending.map(e=>key(e.line,e.a,e.b)));
+traces=traces.map(e=>({...e,names:e.names.filter(n=>!pendingKeys.has(key(n,e.a,e.b)))})).filter(e=>e.names.length);
 const display = createRailDisplayLayer({mergeParallel:false});
 for(const edge of traces){
   if(!edge.matched)continue;
@@ -281,13 +355,22 @@ for(const edge of traces){
   display.add(edge.points.slice(start),{family});
 }
 const displayGeometry=railDisplayStroke(display.paths);
-fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, currentMetroSource:currentProof?.source, geometry, traces, displayGeometry }));
+fs.writeFileSync("tracks.json", JSON.stringify({ mapSource, currentMetroSource:currentProof?.source, geographicPending, geometry, traces, displayGeometry }));
 const version = execFileSync(
   "git",
   ["-C", root, "rev-parse", "--short", "HEAD"],
   { encoding: "utf8" },
 ).trim();
 const updated = new Date().toISOString();
+const paths=diagramPaths(lines,layout);
+// A direct unobstructed octilinear segment does not need an artificial detour.
+if(strict.size)for(const [k,p] of Object.entries(paths)){
+ if(p.length<3)continue;const [x,y]=p[0],[u,v]=p.at(-1);
+ if(x!==u&&y!==v&&Math.abs(x-u)!==Math.abs(y-v))continue;
+ const obstacle=Object.values(layout).some(([a,b])=>(a-x)*(v-y)===(b-y)*(u-x)&&(a-x)*(a-u)+(b-y)*(b-v)<0);
+ if(!obstacle)paths[k]=[p[0],p.at(-1)];
+}
+
 fs.writeFileSync("services.json", JSON.stringify({ version, schedule }));
 fs.writeFileSync(
   "network.json",
@@ -297,9 +380,10 @@ fs.writeFileSync(
     layout,
     rivers,
     scenery: landscape,
-    paths: diagramPaths(lines, layout),
+    paths,
     mapSource,
     currentMetroSource:currentProof?.source,
+    geographicPending,
     stations,
     events,
     lines,
