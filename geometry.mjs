@@ -818,3 +818,9 @@ export function railOffsets(edge,names,width,accepts) {
     return a?.get(name) ?? b?.get(name) ?? base;
   };
 }
+
+// The timetable may still have a scheduled service where geographic geometry is pending.
+// Do not interpolate across an absent path while the train is moving.
+export function mapTrainPoint(path, departure, arrival, now, stationPoint) {
+  return alongPath(path,0,1,travelProgress(departure,arrival,now)) ?? (now<=departure ? path[0]??stationPoint : null);
+}
