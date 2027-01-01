@@ -824,3 +824,25 @@ export function railOffsets(edge,names,width,accepts) {
 export function mapTrainPoint(path, departure, arrival, now, stationPoint) {
   return alongPath(path,0,1,travelProgress(departure,arrival,now)) ?? (now<=departure ? path[0]??stationPoint : null);
 }
+
+// A shared station pair can use distinct actual source paths per service variant.
+export function indexGeographicTrace(table,edge){
+ const key=segmentKey(edge.a,edge.b);
+ if(edge.routeVariant){
+  const k=key+"|variant:"+edge.routeVariant+(edge.from?"|from:"+edge.from:"");
+  if(table.has(k))throw Error("Duplicate geographic service variant");
+  table.set(k,edge);table.set(key+"|variants",true);return;
+ }
+ if(edge.from){table.set(key+"|from:"+edge.from,edge);return;}
+ if(!edge.via||!table.has(key))table.set(key,edge);
+ if(edge.via)table.set(key+"|"+edge.via,edge);
+}
+export function geographicTrackForTrip(table,trip,a,b){
+ if(!table)return undefined;
+ const key=segmentKey(a,b),via=trip.line==="충청선"&&(a==="회덕"||b==="회덕")&&trip.s.some(s=>["서대전","계룡","남대전"].includes(s.n));
+ const variant=via?"서대전":"옥천";
+ if(trip.line==="충청선"&&table.has(key+"|variants")){
+  return table.get(key+"|variant:"+variant+"|from:"+a)||table.get(key+"|variant:"+variant);
+ }
+ return table.get(key+"|from:"+a)||(via&&table.get(key+"|서대전"))||table.get(key);
+}

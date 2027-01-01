@@ -77,4 +77,4 @@ self.onfetch = (e) => {
     })(),
   );
 };
-// build: de49702402bea78e04c347e03689e4f8c5b29f6e2e7d688863a42a90d3606a18
+// build: 6e9abd2557ef9701ffe2199202a9ce2853e2cd9b9f8bdd521a4939b6fe0a65cb
