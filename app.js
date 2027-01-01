@@ -2379,7 +2379,6 @@ function setupMap() {
     const strokes = [];
     const corridor = jongnoLanes(edges, project, pitch);
     const curves = new Map();
-    const pendingSchematic=new Set((data.geographicPending||[]).map(p=>p.line+segmentKey(p.a,p.b)));
     function edgeCurve(name, key, path, spacing) {
       const id = name + key;
       if (!curves.has(id)) {
@@ -2456,16 +2455,16 @@ function setupMap() {
           : !focus || focus === name;
         const width = laneWidth;
         const curve = edgeCurve(name, key, path, spacing);
-        strokes.push({ name, curve, width, bright, pending:pendingSchematic.has(name+key), signs:guides.get(name+key) });
+        strokes.push({ name, curve, width, bright, signs:guides.get(name+key) });
       });
     }
-    for (const { name, curve, width, bright,pending } of strokes.sort(
+    for (const { name, curve, width, bright } of strokes.sort(
       (a, b) => Number(a.bright) - Number(b.bright),
     )) {
       ctx.globalAlpha = bright ? 1 : 0.15;
       ctx.strokeStyle = lines[name].color;
       ctx.lineWidth = width;
-      ctx.setLineDash(pending?[5,5]:[]);trace(curve);ctx.setLineDash([]);
+      trace(curve);
       for (let i = 1; i < curve.length; i++) {
         const [x, y] = curve[i - 1],
           [u, v] = curve[i],
@@ -2961,21 +2960,18 @@ function setupMap() {
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;
       ctx.lineJoin = "round";
-      const paths = picked.s.slice(1).map((_, i) => {
-        const stops=stopPath(picked,i);
-        const pending=!geo&&stops.slice(1).some((n,j)=>pendingSchematic.has(picked.line+segmentKey(stops[j],n)));
-        return {path:runPath(picked,i),pending};
-      }).filter(p=>p.path.length);
+      // The schematic shows confirmed timetable adjacency, independently of geographic proof.
+      const paths = picked.s.slice(1).map((_,i)=>runPath(picked,i)).filter(path=>path.length);
       for (const [width, stroke] of [[12, paper], [8, color]]) {
         ctx.lineWidth = width;
         ctx.strokeStyle = stroke;
-        for (const {path,pending} of paths){ctx.setLineDash(pending?[5,5]:[]);trace(path);}ctx.setLineDash([]);
+        for (const path of paths) trace(path);
       }
       if (geo) {
         ctx.setLineDash([5, 7]);
         ctx.lineWidth = 2;
         ctx.strokeStyle = "white";
-        for(const {path} of paths)trace(path);
+        for(const path of paths)trace(path);
         ctx.setLineDash([]);
       }
       let last;

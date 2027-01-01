@@ -1449,3 +1449,16 @@ test("미확인 지리 선형은 운행 중 위치나 경로를 가상 직선으
  assert.deepEqual(mapTrainPoint(path,10,20,15,[4,5]),[0,10]);
  for(const p of tracks.geographicPending||[])assert.ok(!tracks.traces.some(e=>e.a===p.a&&e.b===p.b&&e.names.includes(p.line)));
 });
+
+// Geographic uncertainty never changes confirmed timetable adjacency in the schematic.
+test("지리 선형 확인 중인 구간도 확정된 노선도 정차 순서와 이동 위치를 유지한다",()=>{
+ const edges=diagramSegments(data.lines);
+ for(const {line,a,b} of data.geographicPending||[]){
+  const key=segmentKey(a,b),edge=edges.get(key),path=data.paths[key];
+  assert.ok(edge?.names.includes(line),`${line} ${a}–${b}`);
+  assert.ok(path?.length>=2);
+  assert.deepEqual(mappedStops(data.lines.find(l=>l.name===line),a,b),[a,b]);
+  assert.ok(mapTrainPoint(path,10,20,15,data.layout[a]));
+  assert.ok(!tracks.traces.some(e=>e.a===a&&e.b===b&&e.names.includes(line)));
+ }
+});
