@@ -1760,6 +1760,8 @@ function mapPage() {
   const list = data.lines
     .filter((l) => region === "전체" || l.region === region)
     .map((l) => l.name);
+  for(const d of data.draftLines||[])if(region==="전체"||d.region===region)list.push(d.name+" (미운행)");
+  const visibleDraft=(data.draftLines||[]).filter(d=>(region==="전체"||d.region===region)&&(!focus||focus===d.name+" (미운행)"));
   return (
     (highlight
       ? "<p>검색 경로 · 분기를 확정할 수 없는 구간은 강조 생략</p>"
@@ -1799,6 +1801,7 @@ function mapPage() {
     "</div>" +
     cityBar() +
     '<div class=mapStage><canvas tabindex="0" aria-label="노선도. 방향키로 이동, 더하기 빼기로 확대 축소"></canvas>' +
+    (visibleDraft.length ? `<div role="status" class="mapPending">${visibleDraft.map(d=>esc(d.name)).join(", ")} · 미운행 (운행 준비 중)${mapMode==="지리"&&visibleDraft.some(d=>d.geoPending.length)?" · 일부 실제 선형 확인 중":""}</div>` : "") +
     (mapMode==="지리"&&data.geographicPending?.length ? `<div role="status" class="mapPending">${focus ? esc(focus)+" · " : ""}일부 선형 확인 중: 노선도·시간표는 이용 가능하며 확인되지 않은 구간의 지리 경로와 열차 위치는 표시하지 않습니다.</div>`:"") +
     (mapMode === "지리" ? '<div class="mapCredit"><span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://github.com/southkorea/southkorea-maps" target="_blank" rel="noopener">통계청 2013</a></div>' : "") +
     (selected ? stationMenu(selected) : "") +
@@ -2179,6 +2182,8 @@ function setupMap() {
         terminals.get(n).push(line);
       }
   }
+  const drafts=(data.draftLines||[]).filter(d=>(region==="전체"||d.region===region)&&(!focus||focus===d.name+" (미운행)"));
+  const draftFocused=drafts.some(d=>focus===d.name+" (미운행)");
   const active = Object.keys(pts).filter(
     (n) => !focus || stations[n].lines.includes(focus),
   );
@@ -2186,8 +2191,10 @@ function setupMap() {
     highlight && chosen
       ? chosen.flatMap((l) => l.stops.map((p) => p.n)).filter((n) => pts[n])
       : active;
+  const framePoints=framing.map(n=>pts[n]);
+  if(!highlight)for(const d of drafts)for(const s of d.stations)framePoints.push(geo?mercator(s.geo):s.layout);
   const bounds = [0, 1].map((i) => {
-    const a = framing.map((n) => pts[n][i]);
+    const a = framePoints.map(p=>p[i]);
     return [Math.min(...a), Math.max(...a)];
   });
   const center = bounds.map(
@@ -2466,6 +2473,25 @@ function setupMap() {
       }
     }
     ctx.globalAlpha = 1;
+    // Planned routes are a separate map overlay, never part of active runPath/route index.
+    c.dataset.draftPathCount=String(drafts.reduce((n,d)=>n+(geo?d.geoPaths.length:Object.keys(d.schematicPaths).length),0));
+    c.dataset.draftStationCount=String(drafts.reduce((n,d)=>n+d.stations.length,0));
+    for(const draft of drafts){
+      ctx.save();ctx.globalAlpha=draftFocused?1:.72;
+      const paths=geo?draft.geoPaths.map(r=>r.points.map(mercator)):Object.values(draft.schematicPaths);
+      for(const [width,color] of [[laneWidth+2,"#676b58"],[laneWidth,draft.color]]){
+       ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash([7,5]);for(const path of paths)trace(path.map(projectPoint));
+      }
+      ctx.setLineDash([]);
+      for(const s of draft.stations){
+       const [x,y]=projectPoint(geo?mercator(s.geo):s.layout);
+       if(x<0||x>w||y<0||y>h)continue;
+       if(s.sharedActive&&!draftFocused)continue;
+       ctx.beginPath();ctx.arc(x,y,draftFocused?3.8:2.6,0,Math.PI*2);ctx.fillStyle=paper;ctx.fill();ctx.lineWidth=1.8;ctx.strokeStyle="#676b58";ctx.stroke();
+       if(draftFocused||detail){ctx.font="600 11px system-ui";ctx.fillStyle=ink;ctx.strokeStyle=paper;ctx.lineWidth=3;ctx.strokeText(s.stationName,x+6,y-5);ctx.fillText(s.stationName,x+6,y-5);}
+      }
+      ctx.restore();
+    }
     const directions = [];
     if (!geo && detail)
       for (const { name, curve, bright, signs } of strokes) {
