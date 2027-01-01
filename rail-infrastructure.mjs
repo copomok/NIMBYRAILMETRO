@@ -1,11 +1,32 @@
+// A supplemental current metro route has independent paired GeoJSON and timetable
+// provenance. It is NOT merged into the legacy intercity operational topology.
+export function currentMetroSegments(proof,geo=null,revision=null) {
+ if(!proof)return [];
+ const {source,segments,families}=proof;
+ if(!source?.geoSha256||!source?.timetableSha256||!Array.isArray(segments)||!Array.isArray(families))throw Error('Current metro geometry provenance missing');
+ if(geo&&source.geoSha256!==geo.source.sha256)throw Error('Current metro geometry source mismatch');
+ if(revision&&source.timetableSha256!==revision.source.sha256)throw Error('Current metro timetable source mismatch');
+ return segments.map(segment=>{
+  const {family,lineId,a,b,points,sourcePathIds,geometrySourceSha256}=segment;
+  if(!families.includes(family)||geometrySourceSha256!==source.geoSha256||points.length<2||sourcePathIds.length!==1||!points.every(p=>p.length===2&&p.every(Number.isFinite)))throw Error('Invalid current metro geometry record');
+  if(revision){
+   const route=revision.lineRouteIds[family]?.find(r=>String(r.lineId)===lineId&&r.stationIds.some((id,i)=>id===a&&r.stationIds[i+1]===b||id===b&&r.stationIds[i+1]===a));
+   if(!route)throw Error('Current metro geometry is not an active adjacent route');
+   return {...segment,from:route.stations[route.stationIds.indexOf(a)],to:route.stations[route.stationIds.indexOf(b)]};
+  }
+  return segment;
+ });
+}
+
 // Both maps consume the same physical layers. Display repairs never become routing edges.
-export function railLayers(geometry,mainline) {
+export function railLayers(geometry,mainline,currentMetro=null) {
   const paths=rows=>(rows||[]).map(r=>r.geometry).filter(p=>Array.isArray(p)&&p.length>1);
   const topologyGeometry=paths(mainline?.topologyLinks);
   const recoveredDisplayGeometry=paths(mainline?.recoveredDisplayTracks);
   const routingGeometry=topologyGeometry.length ? geometry.concat(topologyGeometry) : geometry;
   const renderGeometry=recoveredDisplayGeometry.length ? routingGeometry.concat(recoveredDisplayGeometry) : routingGeometry;
-  return {geometry,topologyGeometry,recoveredDisplayGeometry,routingGeometry,renderGeometry};
+  const metroGeometry=currentMetroSegments(currentMetro).map(segment=>segment.points);
+  return {geometry,topologyGeometry,recoveredDisplayGeometry,routingGeometry,metroGeometry,renderGeometry:renderGeometry.concat(metroGeometry)};
 }
 
 // Use source coordinates, not indices in the save. These are physical tracks, independent of services.

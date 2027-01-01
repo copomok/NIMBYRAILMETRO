@@ -1403,3 +1403,27 @@ test("지리 지도 배경은 보간 구간을 선로로 그리지 않는다",()
   assert.ok(visible.size>1000);
   assert.deepEqual(visible,allowed);
 });
+
+// New source records are explicitly separate from legacy raw-save topology.
+test("1월 검증 전철 선형은 해당 개편 시간표와 원본 좌표를 함께 사용한다",()=>{
+ if(!data.currentMetroSource)return;
+ assert.deepEqual(data.currentMetroSource,tracks.currentMetroSource);
+ assert.notEqual(data.currentMetroSource.geoSha256,data.mapSource);
+ const rows=tracks.traces.filter(e=>e.sourceProof);
+ assert.equal(rows.flatMap(e=>e.sourceProof.directions).length,6);
+ const ids={구성:"562950043533313",부평시장:"562950017581057"};
+ for(const [name,id] of Object.entries(ids)){
+  assert.equal(data.stations[name].game.id,id);
+  assert.equal(data.stations[name].game.source,data.currentMetroSource.geoSha256);
+ }
+ assert.ok(!data.stations["센트럴뷰1차 아파트"]);
+ for(const e of rows){
+  assert.equal(e.sourceProof.geoSha256,data.currentMetroSource.geoSha256);
+  assert.ok(e.matched&&e.verified&&e.names.every(n=>["청주선","인천종단선"].includes(n)));
+  assert.ok(e.gaps.every(([a,b])=>a===0||b===e.points.length-1));
+  const first=e.gaps.find(([a])=>a===0)?.[1]??0,last=e.gaps.find(([,b])=>b===e.points.length-1)?.[0]??e.points.length-1;
+  const segment=e.points.slice(first,last+1);
+  assert.ok(tracks.geometry.some(path=>JSON.stringify(path)===JSON.stringify(segment)||JSON.stringify(path.slice().reverse())===JSON.stringify(segment)));
+  for(const d of e.sourceProof.directions)assert.ok(Math.abs(d.actualMetres-d.expectedLegMetres)<Math.max(350,d.expectedLegMetres*.17));
+ }
+});
