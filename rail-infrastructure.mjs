@@ -1,5 +1,42 @@
 // A supplemental current metro route has independent paired GeoJSON and timetable
 // provenance. It is NOT merged into the legacy intercity operational topology.
+// Current source export uses a six-decimal coordinate grid. Multi-feature
+// geometry is only accepted when contiguous spans share the SAME exported cell.
+// It is a physical display overlay, never a routing graph edge.
+function validateCurrentMetroSpans(segment,geo){
+ const {points,sourcePathIds,sourceSpans,priorRawTrackIds,priorRawSourceSha256,junctionProof}=segment;
+ if(!Array.isArray(sourceSpans)||sourceSpans.length!==sourcePathIds.length||
+    !Array.isArray(priorRawTrackIds)||priorRawTrackIds.length<2||!/^[0-9a-f]{64}$/.test(priorRawSourceSha256||'')||
+    !Array.isArray(junctionProof)||junctionProof.length!==sourceSpans.length-1)throw Error('Current metro multi-source evidence missing');
+ const cell=p=>p.map(x=>Math.round(x*1e6));
+ const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===2&&b.length===2&&a.every((v,i)=>v===b[i]);
+ const distance=(p,a,b)=>{
+  const x=(p[0]-a[0])*88000,y=(p[1]-a[1])*111000,dx=(b[0]-a[0])*88000,dy=(b[1]-a[1])*111000;
+  const t=Math.max(0,Math.min(1,(x*dx+y*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-t*dx,y-t*dy);
+ };
+ let end=0;
+ for(let i=0;i<sourceSpans.length;i++){
+  const span=sourceSpans[i];
+  if(!Number.isInteger(span.sourcePathId)||span.sourcePathId!==sourcePathIds[i]||span.start!==end||!Number.isInteger(span.end)||span.end<=span.start||span.end>=points.length||
+     !same(cell(points[span.start]),span.entryCell)||!same(cell(points[span.end]),span.exitCell))throw Error('Invalid current metro source span');
+  if(i){
+   const prev=sourceSpans[i-1],proof=junctionProof[i-1];
+   if(!same(prev.exitCell,span.entryCell)||!same(proof.cell,span.entryCell)||proof.fromPathId!==prev.sourcePathId||proof.toPathId!==span.sourcePathId||
+      !Array.isArray(proof.rawTrackIds)||proof.rawTrackIds.length<2||!proof.rawTrackIds.every(id=>priorRawTrackIds.includes(id))||!proof.rawTrackIds.slice(1).every((id,j)=>Math.abs(priorRawTrackIds.indexOf(id)-priorRawTrackIds.indexOf(proof.rawTrackIds[j]))===1))throw Error('Unproven current metro feature junction');
+  }
+  if(geo){
+   const source=geo.tracks[span.sourcePathId];
+   if(!Array.isArray(source)||source.length<2)throw Error('Current metro source path missing');
+   for(let j=span.start;j<=span.end;j++){
+    const p=points[j];let best=Infinity;
+    for(let k=1;k<source.length;k++)best=Math.min(best,distance(p,source[k-1],source[k]));
+    if(best>2)throw Error('Current metro source path offset exceeds source simplification');
+   }
+  }
+  end=span.end;
+ }
+ if(end!==points.length-1)throw Error('Incomplete current metro source spans');
+}
 export function currentMetroSegments(proof,geo=null,revision=null) {
  if(!proof)return [];
  const {source,segments,families}=proof;
@@ -8,7 +45,8 @@ export function currentMetroSegments(proof,geo=null,revision=null) {
  if(revision&&source.timetableSha256!==revision.source.sha256)throw Error('Current metro timetable source mismatch');
  return segments.map(segment=>{
   const {family,lineId,a,b,points,sourcePathIds,geometrySourceSha256}=segment;
-  if(!families.includes(family)||geometrySourceSha256!==source.geoSha256||points.length<2||sourcePathIds.length!==1||!points.every(p=>p.length===2&&p.every(Number.isFinite)))throw Error('Invalid current metro geometry record');
+  if(!families.includes(family)||geometrySourceSha256!==source.geoSha256||!Array.isArray(points)||points.length<2||!Array.isArray(sourcePathIds)||!sourcePathIds.length||!sourcePathIds.every(id=>Number.isInteger(id)&&id>=0)||!points.every(p=>p.length===2&&p.every(Number.isFinite)))throw Error('Invalid current metro geometry record');
+  if(sourcePathIds.length>1)validateCurrentMetroSpans(segment,geo);
   if(revision){
    const route=revision.lineRouteIds[family]?.find(r=>String(r.lineId)===lineId&&r.stationIds.some((id,i)=>id===a&&r.stationIds[i+1]===b||id===b&&r.stationIds[i+1]===a));
    if(!route)throw Error('Current metro geometry is not an active adjacent route');

@@ -1091,8 +1091,8 @@ test("충청선 서대전 북쪽 삼각선과 회덕 양 방면 홈의 접속",(
   const rows=tracks.traces.filter(e=>e.names.includes("충청선"));
   if(tracks.geographicPending?.length){
     for(const [a,b] of [["대전","서대전"],["서대전","회덕"],["와동(대전)","회덕"]]){
-      assert.ok(tracks.geographicPending.some(e=>e.line==="충청선"&&e.a===a&&e.b===b));
-      assert.ok(!rows.some(e=>e.a===a&&e.b===b));
+      const pending=tracks.geographicPending.some(e=>e.line==="충청선"&&e.a===a&&e.b===b),actual=rows.filter(e=>e.a===a&&e.b===b);
+      if(pending)assert.equal(actual.length,0);else{assert.ok(actual.length>=2);assert.ok(actual.every(e=>e.strictSource&&e.sourceProof&&e.gaps.length===0));}
     }return;
   }
   const link=rows.find(e=>e.a==="대전" && e.b==="서대전");
@@ -1131,7 +1131,7 @@ test("입체 분기 후보는 양단이 평행하고 원본으로 이어진 두 
 test("성주 하빈은 북쪽 연결곡선을 거치고 모든 방향별 선형이 쌍을 이룬다",()=>{
   const directional=tracks.traces.filter(e=>e.from);
   for (const e of directional) {
-    const pair=directional.filter(f=>e.a===f.a && e.b===f.b && f.names.includes(e.names[0]));
+    const pair=directional.filter(f=>e.a===f.a && e.b===f.b && f.names.includes(e.names[0])&&e.routeVariant===f.routeVariant);
     assert.deepEqual(pair.map(f=>f.from).sort(),[e.a,e.b]);
     assert.notDeepEqual(pair[0].points,pair[1].points);
   }
@@ -1421,6 +1421,7 @@ test("1월 검증 전철 선형은 해당 개편 시간표와 원본 좌표를 �
  assert.deepEqual(data.currentMetroSource,tracks.currentMetroSource);
  assert.notEqual(data.currentMetroSource.geoSha256,data.mapSource);
  const rows=tracks.traces.filter(e=>e.sourceProof);
+ const sourceGeometry=new Set(tracks.geometry.map(path=>JSON.stringify(path)));
  assert.ok(rows.flatMap(e=>e.sourceProof.directions).length>=6);
  assert.equal(rows.filter(e=>!e.strictSource).flatMap(e=>e.sourceProof.directions).length,6);
  const ids={구성:"562950043533313",부평시장:"562950017581057"};
@@ -1435,7 +1436,7 @@ test("1월 검증 전철 선형은 해당 개편 시간표와 원본 좌표를 �
   assert.ok(e.gaps.every(([a,b])=>a===0||b===e.points.length-1));
   const first=e.gaps.find(([a])=>a===0)?.[1]??0,last=e.gaps.find(([,b])=>b===e.points.length-1)?.[0]??e.points.length-1;
   const segment=e.points.slice(first,last+1);
-  assert.ok(tracks.geometry.some(path=>JSON.stringify(path)===JSON.stringify(segment)||JSON.stringify(path.slice().reverse())===JSON.stringify(segment)));
+  assert.ok(sourceGeometry.has(JSON.stringify(segment))||sourceGeometry.has(JSON.stringify(segment.slice().reverse())));
   for(const d of e.sourceProof.directions)assert.ok(Math.abs(d.actualMetres-d.expectedLegMetres)<Math.max(350,d.expectedLegMetres*.17));
  }
 });
@@ -1461,4 +1462,43 @@ test("지리 선형 확인 중인 구간도 확정된 노선도 정차 순서와
   assert.ok(mapTrainPoint(path,10,20,15,data.layout[a]));
   assert.ok(!tracks.traces.some(e=>e.a===a&&e.b===b&&e.names.includes(line)));
  }
+});
+
+// Recovered routes must use a continuous source polyline, not the old station bridge.
+test("추가 복원 선로는 최신 원본과 이전 실제 선로 ID 근거를 함께 보존한다",()=>{
+ const recovered=tracks.traces.filter(e=>e.sourceProof?.directions.some(d=>d.priorRawTrackIds));
+ if(!recovered.length)return;
+ const pairs=new Map();
+ for(const e of recovered){
+  assert.ok(e.strictSource&&e.matched);assert.deepEqual(e.gaps,[]);
+  assert.deepEqual(e.points[0],e.stationTrackAnchors[0]);assert.deepEqual(e.points.at(-1),e.stationTrackAnchors[1]);
+  assert.ok(!(tracks.geographicPending||[]).some(p=>p.line===e.names[0]&&p.a===e.a&&p.b===e.b));
+  const key=JSON.stringify([e.names[0],e.a,e.b]);if(!pairs.has(key))pairs.set(key,new Set());
+  for(const d of e.sourceProof.directions){
+   assert.ok(d.priorRawTrackIds.length>=2);assert.match(d.priorRawSourceSha256,/^[0-9a-f]{64}$/);
+   assert.ok(d.sourcePolylineMaxDeviationMetres<=.2);
+   if(d.sourceSpans?.length>1){
+    const points=d.from===e.a?e.points:[...e.points].reverse();let end=0;
+    for(const span of d.sourceSpans){assert.equal(span.start,end);assert.deepEqual(points[span.start].map(v=>Math.round(v*1e6)),span.entryCell);assert.deepEqual(points[span.end].map(v=>Math.round(v*1e6)),span.exitCell);end=span.end;}
+    assert.equal(end,points.length-1);assert.equal(d.junctionProof.length,d.sourceSpans.length-1);
+   }
+   pairs.get(key).add(d.from);
+  }
+ }
+ for(const [key,dirs] of pairs){assert.equal(dirs.size,2,key);}
+ assert.equal(pairs.size,17);assert.equal(tracks.geographicPending.length,1);
+ for(const [line,a,b] of [["동부선","고속터미널","서반포"],["서산선","성내","천호"],["강남선","서초","역삼"],["강남선","명일","상일동"],["강남선","교문(구리시청)","구리시청"],["강남선","구리시청","동구릉"],["남북선","광나루","구의"],["강남선","상일동","구리경찰서"],["충청선","와동(대전)","회덕"],["충청선","회덕","서대전"],["충청선","대전","서대전"],["노원선","고읍","의정부"],["동부선","곤지암","수하"],["서산선","성내","잠실"],["강남선","아시아선수촌","잠실"],["강남선","가산","남광명"],["교하선","서강남","서초"]])assert.ok(pairs.has(JSON.stringify([line,...[a,b].sort()])),line+":"+a+"–"+b);
+});
+
+import {indexGeographicTrace,geographicTrackForTrip} from "../geometry.mjs";
+test("충청선 와동–회덕은 운행 계통별 실제 선형을 우선하고 다른 방향으로 대체하지 않는다",()=>{
+ const rows=tracks.traces.filter(e=>e.routeVariant&&e.names.includes("충청선"));if(!rows.length)return;
+ assert.equal(rows.length,4);const table=new Map();for(const e of rows)indexGeographicTrace(table,e);
+ for(const variant of ["옥천","서대전"]){
+  const matching=db.byLine.get("충청선").filter(t=>t.s.some(s=>s.n==="회덕")&&t.s.some(s=>s.n==="와동(대전)")&&(variant==="서대전"?t.s.some(s=>["서대전","계룡","남대전"].includes(s.n)):!t.s.some(s=>["서대전","계룡","남대전"].includes(s.n))));
+  assert.ok(matching.length,variant);
+  for(const [a,b] of [["와동(대전)","회덕"],["회덕","와동(대전)"]]){const e=geographicTrackForTrip(table,matching[0],a,b);assert.equal(e?.routeVariant,variant);assert.equal(e.from,a);assert.ok(e.sourceProof.directions.every(d=>d.routeVariant===variant));}
+ }
+ const via=rows.find(e=>e.routeVariant==="서대전"),other=rows.find(e=>e.routeVariant==="옥천"&&e.from===via.from);assert.notDeepEqual(via.points,other.points);
+ assert.throws(()=>indexGeographicTrace(table,via));
 });

@@ -36,7 +36,7 @@ import {
   stationBoards,
   stationNeighbors,
   exitLanes,
-  jongnoLanes, mercator, alongPath, mappedStops, mapTrainPoint,
+  jongnoLanes, mercator, alongPath, mappedStops, mapTrainPoint, indexGeographicTrace, geographicTrackForTrip,
   stationPath,
   laneSpacing,
   diagramSegments,
@@ -1964,14 +1964,7 @@ function loadTracks() {
         traces.push(trace);
         for (const line of edge.names) {
           if (!lineTraces.has(line)) lineTraces.set(line,new Map());
-          const key=segmentKey(edge.a,edge.b);
-          const table=lineTraces.get(line);
-          if (edge.from) {
-            table.set(key+"|from:"+edge.from,trace);
-            continue;
-          }
-          if (!edge.via || !table.has(key)) table.set(key,trace);
-          if (edge.via) table.set(key+"|"+edge.via,trace);
+          indexGeographicTrace(lineTraces.get(line),trace);
         }
       }
       tracks = (payload.displayGeometry || payload.geometry).map((path) => {
@@ -2405,10 +2398,7 @@ function setupMap() {
         if (!pts[a] || !pts[b]) return [];
         const key = segmentKey(a, b);
         if (geo) {
-          const table=lineTraces.get(t.line);
-          const via=t.line==="충청선" && (a==="회덕" || b==="회덕") &&
-            t.s.some(s=>s.n==="서대전" || s.n==="계룡" || s.n==="남대전");
-          const trace = table?.get(key+"|from:"+a) || (via && table?.get(key+"|서대전")) || table?.get(key);
+          const trace=geographicTrackForTrip(lineTraces.get(t.line),t,a,b);
           if (!trace?.names.includes(t.line)) return [];
           const lane=network?.lanes.get(trace)?.get(t.line) ?? trace.points.map(projectPoint);
           const part=a===trace.a ? lane : [...lane].reverse();

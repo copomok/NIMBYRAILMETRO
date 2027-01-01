@@ -307,10 +307,10 @@ if(fresh.length){
   if(!exact&&JSON.stringify(start)!==JSON.stringify(source[0])){points.push(...bridge(start,source[0],null,source[1]));gaps.push([0,points.length-1]);}
   if(!exact)points.push(...source.slice(1));
   if(!exact&&JSON.stringify(end)!==JSON.stringify(source.at(-1))){const i=points.length-1;points.push(...bridge(points[i],end,points[i-1],null));gaps.push([i,points.length-1]);}
-  const directionProof={from,to,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres};
-  const same=traces.find(edge=>edge.sourceProof&&edge.a===a&&edge.b===b&&edge.names.includes(family)&&JSON.stringify(edge.points)===JSON.stringify(points));
+  const directionProof={from,to,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres,lineId:record.routeVariant?record.lineId:undefined,routeVariant:record.routeVariant,sourceSpans:record.sourceSpans,junctionProof:record.junctionProof,...(record.priorRawTrackIds?{priorRawSourceSha256:record.priorRawSourceSha256,priorRawTrackIds:record.priorRawTrackIds,verification:record.verification,sourcePolylineMaxDeviationMetres:record.sourcePolylineMaxDeviationMetres}:null)};
+  const same=traces.find(edge=>edge.sourceProof&&edge.a===a&&edge.b===b&&edge.names.includes(family)&&edge.routeVariant===record.routeVariant&&JSON.stringify(edge.points)===JSON.stringify(points));
   if(same){if(same.from!==from)delete same.from;same.sourceProof.directions.push(directionProof);continue;}
-  traces.push({a,b,names:[family],from,points,gaps,matched:true,verified:1,stationTrackAnchors:exact?[source[0],source.at(-1)]:[JSON.stringify(start)!==JSON.stringify(source[0])?source[0]:null,JSON.stringify(end)!==JSON.stringify(source.at(-1))?source.at(-1):null],strictSource:exact||undefined,sourceProof:{geoSha256:record.geometrySourceSha256,sourcePathIds:record.sourcePathIds,lineId:record.lineId,directions:[directionProof]}});
+  traces.push({a,b,names:[family],from,routeVariant:record.routeVariant,points,gaps,matched:true,verified:1,stationTrackAnchors:exact?[source[0],source.at(-1)]:[JSON.stringify(start)!==JSON.stringify(source[0])?source[0]:null,JSON.stringify(end)!==JSON.stringify(source.at(-1))?source.at(-1):null],strictSource:exact||undefined,sourceProof:{geoSha256:record.geometrySourceSha256,sourcePathIds:record.sourcePathIds,lineId:record.lineId,directions:[directionProof]}});
  }
 }
 for(const edge of traces){
