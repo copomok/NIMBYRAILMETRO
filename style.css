@@ -2790,3 +2790,4 @@ body[data-view="1"] main:has(.trainCard) > small { visibility:hidden; }
 }
 
 .mapPending { position:absolute; top:8px; left:8px; max-width:min(360px,calc(100% - 16px)); box-sizing:border-box; pointer-events:none; font-size:12px; line-height:1.35; padding:6px 10px; color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:8px; }
+.mapCredit button { padding: 4px 7px; margin-right: 5px; color: var(--blue); font-size: .77rem; font-weight: 700; }

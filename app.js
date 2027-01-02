@@ -1451,7 +1451,7 @@ function stationPreview() {
       stationPreview();
     };
     canvas.onpointercancel = canvas.onpointerup = () => { drag = null; };
-    for (const b of host.querySelectorAll("button")) b.onclick = () => {
+    for (const b of host.querySelectorAll("button[data-zoom]")) b.onclick = () => {
       const delta = Number(b.dataset.zoom);
       if (!delta) host.view = {center:point(selected),level:15};
       else host.view.level = Math.max(6,Math.min(19,host.view.level+delta));
@@ -1868,6 +1868,47 @@ function geoName(ctx,n,x,y) {
 }
 let areas, loadingAreas;
 const tiles = new Map();
+// 현재 화면에 필요한 타일만 재시도한다. 요청이 멈추거나 늦게 끝나도
+// 이전 요청의 결과가 새 이미지를 덮어쓰지 않도록 한다.
+function mapTile(key) {
+  let item=tiles.get(key);
+  if (item) {
+    tiles.delete(key);
+    tiles.set(key,item);
+    if (item.state!=="retry" || Date.now()<item.next) return item;
+  }
+  if (!navigator.onLine) return item;
+  const img=new Image();
+  const attempt=item ? item.attempt+1 : 1;
+  item={img,attempt,state:"loading"};
+  tiles.set(key,item);
+  const finish=ok=>{
+    if (tiles.get(key)!==item || item.state!=="loading") return;
+    clearTimeout(item.timer);
+    img.onload=img.onerror=null;
+    if (ok) item.state="ready";
+    else if (attempt<3) {
+      item.state="retry";
+      const delay=attempt===1?1800:6500;
+      item.next=Date.now()+delay;
+      item.timer=setTimeout(refreshTiles,delay+20);
+    } else item.state="failed";
+    refreshTiles();
+  };
+  img.onload=()=>finish(true);
+  img.onerror=()=>finish(false);
+  item.timer=setTimeout(()=>{finish(false);img.removeAttribute("src");},15000);
+  img.referrerPolicy="strict-origin-when-cross-origin";
+  img.src="https://tile.openstreetmap.org/"+key+".png";
+  return item;
+}
+function retryMap() {
+  for(const [key,item] of tiles) if(item.state==="failed" || item.state==="retry"){
+    clearTimeout(item.timer);
+    tiles.delete(key);
+  }
+  refreshTiles();
+}
 function drawBasemap(ctx, project, z, w, h, dark) {
   if (!loadingAreas) loadingAreas = load("basemap").then(data => {
     areas = data.areas.map(([name, ring]) => [name, ring.map(mercator)]);
@@ -1900,29 +1941,51 @@ function drawBasemap(ctx, project, z, w, h, dark) {
   const count = 2 ** level, size = 360 * z / count;
   const [left, top] = project([-180, -180]);
   if (dark) ctx.filter = "invert(1) hue-rotate(180deg) brightness(0.8)";
-  let drawn = 0;
+  let drawn = 0, total = 0, failed = 0;
   for (let x = Math.max(0, Math.floor(-left / size)); x < count && left + x * size < w; x++)
     for (let y = Math.max(0, Math.floor(-top / size)); y < count && top + y * size < h; y++) {
       const key = level + "/" + x + "/" + y;
-      let img = tiles.get(key);
-      if (!img && navigator.onLine) {
-        img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = refreshTiles;
-        img.onerror = () => { img.failed = true; };
-        img.src = "https://tile.openstreetmap.org/" + key + ".png";
-        tiles.set(key, img);
-        if (tiles.size > 100) tiles.delete(tiles.keys().next().value);
-      }
-      if (img?.naturalWidth) {
-        ctx.drawImage(img, left + x * size, top + y * size, size + 0.5, size + 0.5);
+      total++;
+      const item=mapTile(key);
+      const px=left+x*size, py=top+y*size;
+      if(item?.state==="ready"){
+        ctx.drawImage(item.img,px,py,size+.5,size+.5);
         drawn++;
+        continue;
+      }
+      if(item?.state==="failed") failed++;
+      // 확대 직후에는 이전 축척에서 이미 받은 같은 위치의 지도를 사용한다.
+      for(let step=2;step<=8;step*=2){
+        const parent=tiles.get([level-Math.log2(step),Math.floor(x/step),Math.floor(y/step)].join("/"));
+        if(parent?.state!=="ready")continue;
+        const side=parent.img.naturalWidth/step;
+        ctx.drawImage(parent.img,(x%step)*side,(y%step)*side,side,side,px,py,size+.5,size+.5);
+        break;
       }
     }
   ctx.restore();
+  // 대형 PC 지도와 역 미리보기가 동시에 열린 경우에도 화면 안의 타일은 유지한다.
   const source = (ctx.canvas.parentElement || $(".mapStage")).querySelector(".mapCredit");
-  source.dataset.tiles = drawn;
-  source.querySelector("span").textContent = drawn ? "" : "간략 지도 · ";
+  source.dataset.total=total;
+  const visible=Array.from(document.querySelectorAll(".mapCredit")).reduce((n,el)=>n+Number(el.dataset.total||0),0);
+  while(tiles.size>Math.max(100,visible+32)){
+    const [old,item]=tiles.entries().next().value;
+    clearTimeout(item.timer);
+    item.img.onload=item.img.onerror=null;
+    tiles.delete(old);
+  }
+  source.dataset.tiles=drawn;
+  const label=source.querySelector("span");
+  const status=drawn===total?"":!navigator.onLine?"오프라인 · ":failed?"지도 다시 불러오기":"지도 로딩 중 · ";
+  if(label.textContent!==status){
+    label.textContent="";
+    if(failed && navigator.onLine){
+      const retry=document.createElement("button");
+      retry.textContent=status;
+      retry.onclick=retryMap;
+      label.append(retry);
+    } else label.textContent=status;
+  }
 }
 let tileFrame;
 function refreshTiles() {
@@ -1933,10 +1996,8 @@ function refreshTiles() {
     if (page === 1 && mapMode === "지리" && $("canvas")) draw();
   });
 }
-window.addEventListener("online", () => {
-  for (const [key, img] of tiles) if (img.failed) tiles.delete(key);
-  refreshTiles();
-});
+window.addEventListener("online",retryMap);
+window.addEventListener("offline",refreshTiles);
 let tracks, loadingTracks, platformGroups=new Map();
 function stationShift(station,line,z,accepts=()=>true) {
   const [route,via]=selectedPlatform.split("|");
