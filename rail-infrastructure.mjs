@@ -47,7 +47,18 @@ export function currentMetroSegments(proof,geo=null,revision=null) {
  return segments.map(segment=>{
   const {family,lineId,a,b,points,sourcePathIds,geometrySourceSha256}=segment;
   if(!families.includes(family)||geometrySourceSha256!==source.geoSha256||!Array.isArray(points)||points.length<2||!Array.isArray(sourcePathIds)||!sourcePathIds.length||!sourcePathIds.every(id=>Number.isInteger(id)&&id>=0)||!points.every(p=>p.length===2&&p.every(Number.isFinite)))throw Error('Invalid current metro geometry record');
-  if(sourcePathIds.length>1)validateCurrentMetroSpans(segment,geo);
+  if(sourcePathIds.length>1||segment.legacySource===true)validateCurrentMetroSpans(segment,geo);
+  // Older unchanged services use the same current geographic source but are not
+  // members of January's timetable overlay. Validate their separately attested
+  // source route identity and exact directed adjacency without changing schedules.
+  if(segment.legacySource===true){
+   const route=proof.legacyLineRouteIds?.[family]?.find(r=>String(r.lineId)===lineId);
+   const i=segment.fromIndex,j=segment.toIndex;
+   if(!route||!Number.isInteger(i)||j!==i+1||route.stationIds[i]!==a||route.stationIds[j]!==b||
+      route.stations[i]!==segment.from||route.stations[j]!==segment.to||
+      !/^[0-9a-f]{64}$/.test(source.legacyTimetableSha256||'')||segment.timetableSourceSha256!==source.legacyTimetableSha256)throw Error('Unproven legacy metro source adjacency');
+   return segment;
+  }
   if(revision){
    const route=revision.lineRouteIds[family]?.find(r=>String(r.lineId)===lineId&&r.stationIds.some((id,i)=>id===a&&r.stationIds[i+1]===b||id===b&&r.stationIds[i+1]===a));
    if(!route)throw Error('Current metro geometry is not an active adjacent route');
@@ -76,9 +87,14 @@ export function railLayers(geometry,mainline,currentMetro=null,draftMetro=null) 
   const recoveredDisplayGeometry=paths(mainline?.recoveredDisplayTracks);
   const routingGeometry=topologyGeometry.length ? geometry.concat(topologyGeometry) : geometry;
   const renderGeometry=recoveredDisplayGeometry.length ? routingGeometry.concat(recoveredDisplayGeometry) : routingGeometry;
-  const metroGeometry=currentMetroSegments(currentMetro).map(segment=>segment.points);
+  const metroSegments=currentMetroSegments(currentMetro);
+  const metroGeometry=metroSegments.map(segment=>segment.points);
+  // Keep full, shared source tracks available to station and metro maps. The
+  // intercity-only overview need not add a second dense trace for older local
+  // metro corridors already represented in the raw map.
+  const localMetroDisplayGeometry=metroSegments.filter(segment=>segment.legacySource===true).map(segment=>segment.points);
   const draftMetroGeometry=draftMetroSegments(draftMetro).map(segment=>segment.points);
-  return {geometry,topologyGeometry,recoveredDisplayGeometry,routingGeometry,metroGeometry,draftMetroGeometry,renderGeometry:renderGeometry.concat(metroGeometry,draftMetroGeometry)};
+  return {geometry,topologyGeometry,recoveredDisplayGeometry,routingGeometry,metroGeometry,localMetroDisplayGeometry,draftMetroGeometry,renderGeometry:renderGeometry.concat(metroGeometry,draftMetroGeometry)};
 }
 
 // Use source coordinates, not indices in the save. These are physical tracks, independent of services.

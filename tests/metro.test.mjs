@@ -1379,12 +1379,13 @@ test("전남선 나산–함평은 동일 저장본의 접속과 나산 공유 �
   assert.ok(len>9960&&len<9975);
 });
 
-test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보간하고 원본 매칭으로 승격하지 않는다",()=>{
+test("남은 미확정 구간은 공유본 표시용 보간만 사용하고 원본 매칭으로 승격하지 않는다",()=>{
   const approx=tracks.traces.filter(e=>e.approximation);
   const retired=data.lines.some(l=>l.name==="강남선")?1:0;
-  assert.equal(approx.length,12-retired);
-  assert.equal(approx.filter(e=>e.approximation.kind==="shared-preview").length,11-retired);
-  assert.equal(approx.filter(e=>e.approximation.kind==="endpoint-interpolation").length,1);
+  const recovered=Boolean(data.currentMetroSource?.legacyTimetableSha256);
+  assert.equal(approx.length,12-retired-(recovered?3:0));
+  assert.equal(approx.filter(e=>e.approximation.kind==="shared-preview").length,11-retired-(recovered?2:0));
+  assert.equal(approx.filter(e=>e.approximation.kind==="endpoint-interpolation").length,recovered?0:1);
   const distance=(p,q)=>Math.hypot((p[0]-q[0])*88000,(p[1]-q[1])*111000);
   for(const e of approx){
     assert.equal(e.matched,false,e.a+"–"+e.b);
@@ -1396,7 +1397,8 @@ test("미확정 12구간은 공유본 또는 현재 끝점으로 표시만 보�
     assert.ok(e.points.every(p=>p.every(Number.isFinite)));
   }
   if(!retired)assert.equal(approx.find(e=>e.a==="성도아파트").verified,0);
-  assert.equal(approx.find(e=>e.a==="국사봉").approximation.kind,"endpoint-interpolation");
+  if(!recovered)assert.equal(approx.find(e=>e.a==="국사봉").approximation.kind,"endpoint-interpolation");
+  else assert.deepEqual(approx.map(e=>e.a+"–"+e.b).sort(),["고서–창평","고양종합운동장–서일산","과학기술원–언양","남원–수지","대구고령차량사업소–호림","십정–인천국제공항2터미널","옥과–창평","가평–화도"].sort());
 });
 
 test("지리 지도 배경은 보간 구간을 선로로 그리지 않는다",()=>{
@@ -1431,7 +1433,7 @@ test("1월 검증 전철 선형은 해당 개편 시간표와 원본 좌표를 �
  assert.ok(!data.stations["센트럴뷰1차 아파트"]);
  for(const e of rows){
   assert.equal(e.sourceProof.geoSha256,data.currentMetroSource.geoSha256);
-  assert.ok(e.matched&&e.verified&&e.names.every(n=>["청주선","인천종단선","교하선","충청선","노원선","동부선","서산선","남북선","강남선"].includes(n)));
+  assert.ok(e.matched&&e.verified&&e.names.every(n=>["청주선","인천종단선","교하선","충청선","노원선","동부선","서산선","남북선","강남선","안산안양선","경의중앙선"].includes(n)));
   assert.ok(e.gaps.every(([a,b])=>a===0||b===e.points.length-1));
   const first=e.gaps.find(([a])=>a===0)?.[1]??0,last=e.gaps.find(([,b])=>b===e.points.length-1)?.[0]??e.points.length-1;
   const segment=e.points.slice(first,last+1);
@@ -1485,7 +1487,7 @@ test("추가 복원 선로는 최신 원본과 이전 실제 선로 ID 근거를
   }
  }
  for(const [key,dirs] of pairs){assert.equal(dirs.size,2,key);}
- assert.equal(pairs.size,18);assert.equal(tracks.geographicPending.length,0);
+ assert.equal(pairs.size,data.currentMetroSource?.legacyTimetableSha256?21:18);assert.equal(tracks.geographicPending.length,0);
  for(const [line,a,b] of [["동부선","고속터미널","서반포"],["서산선","성내","천호"],["강남선","서초","역삼"],["강남선","명일","상일동"],["강남선","교문(구리시청)","구리시청"],["강남선","구리시청","동구릉"],["남북선","광나루","구의"],["강남선","상일동","구리경찰서"],["충청선","와동(대전)","회덕"],["충청선","회덕","서대전"],["충청선","대전","서대전"],["노원선","고읍","의정부"],["동부선","곤지암","수하"],["서산선","성내","잠실"],["강남선","아시아선수촌","잠실"],["강남선","가산","남광명"],["교하선","서강남","서초"],["충청선","구성","서청주"]])assert.ok(pairs.has(JSON.stringify([line,...[a,b].sort()])),line+":"+a+"–"+b);
 });
 
@@ -1611,4 +1613,43 @@ test("서청주 북측은 구성·북청주 공용 진입로를 따라가고 실
   const separate=displayRails([1,-1].map(k=>({...pair,from:k>0?"A":"B",
     points:[[0,0],[.01,.002*k],[.02,0]]})),{A:{xy:[0,0]},B:{xy:[.02,0]}});
   assert.ok(separate.every(e=>!e.displayTwin));
+});
+
+test("이전 보간 3구간은 최신 게임 선형 양방향으로 운행 지도와 열차의 위치를 일치시킨다",()=>{
+ if(!data.currentMetroSource?.legacyTimetableSha256)return;
+ const records=tracks.traces.filter(e=>e.sourceProof?.directions.some(d=>d.legacySource));
+ assert.equal(records.length,6);
+ assert.equal(records.flatMap(e=>e.sourceProof.directions).length,8);
+ const targets=[["안산안양선","국사봉","봉천"],["안산안양선","비산","서울대남부"],["경의중앙선","문산","임진강"]];
+ const table=new Map();
+ for(const e of records){
+  indexGeographicTrace(table,e);
+  assert.ok(e.matched&&e.verified&&e.strictSource);assert.deepEqual(e.gaps,[]);
+  assert.ok(!e.approximation);assert.ok(e.sourceProof.directions.every(d=>d.timetableSourceSha256===data.currentMetroSource.legacyTimetableSha256));
+ }
+ for(const [line,a,b] of targets){
+  for(const [from,to] of [[a,b],[b,a]]){
+   const trips=db.byLine.get(line).filter(t=>t.s.some((s,i)=>s.n===from&&t.s[i+1]?.n===to));
+   assert.ok(trips.length,line+" "+from);
+   for(const trip of trips){
+    const trace=geographicTrackForTrip(table,trip,from,to);
+    assert.ok(trace?.sourceProof?.directions.some(d=>d.from===from&&d.to===to&&d.legacySource));assert.equal(trace.from,from);
+    const points=trace.a===from?trace.points:trace.points.slice().reverse();
+    assert.ok(mapTrainPoint(points,0,10,5,points[0]).every(Number.isFinite));
+   }
+  }
+ }
+});
+
+test("legacy supplement rejects wrong adjacency and provenance before emitting geometry",async()=>{
+ const {currentMetroSegments}=await import("../rail-infrastructure.mjs");
+ const source={geoSha256:"a",timetableSha256:"b",legacyTimetableSha256:"f".repeat(64)};
+ const row={family:"test",lineId:"1",from:"A",to:"B",a:"10",b:"20",fromIndex:0,toIndex:1,points:[[0,0],[.001,.001]],sourcePathIds:[0],
+   geometrySourceSha256:"a",legacySource:true,timetableSourceSha256:source.legacyTimetableSha256,priorRawTrackIds:["1","2"],priorRawSourceSha256:"e".repeat(64),
+   sourceSpans:[{sourcePathId:0,start:0,end:1,entryCell:[0,0],exitCell:[1000,1000]}],junctionProof:[]};
+ const proof={source,families:["test"],segments:[row],legacyLineRouteIds:{test:[{lineId:"1",stationIds:["10","20"],stations:["A","B"]}]}};
+ assert.equal(currentMetroSegments(proof).length,1);
+ assert.throws(()=>currentMetroSegments({...proof,segments:[{...row,toIndex:2}]}),/legacy metro source adjacency/);
+ assert.throws(()=>currentMetroSegments({...proof,segments:[{...row,timetableSourceSha256:"bad"}]}),/legacy metro source adjacency/);
+ assert.throws(()=>currentMetroSegments({...proof,segments:[{...row,sourceSpans:[]}]}),/evidence missing/);
 });

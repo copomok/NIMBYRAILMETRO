@@ -280,6 +280,7 @@ if(fresh.length&&priorMetro){
  const legacyVerified=matchMetroStops(priorMetro.lines,legacyStations,legacyLineExport,latestMap);
  traces=metroTraces(routingGeometry,legacyStations,priorMetro.lines,legacyVerified,metroShapes(routingGeometry,legacyStations,legacyVerified),railCorridors(raw),mapSource);
  const pairs=new Set(lines.flatMap(line=>line.routes.flatMap(({stations:s})=>s.slice(1).flatMap((n,i)=>n!==s[i]?[key(line.name,s[i],n)]:[]))));
+ for(const s of fresh.filter(r=>r.legacySource))if(!pairs.has(key(s.family,s.from,s.to)))throw Error("Legacy source path is not a current scheduled adjacency");
  const selected=new Set(fresh.map(s=>key(s.family,s.from,s.to)));
  for(const row of currentProof.pending||[]){
   const r=currentRevision.lineRouteIds[row.family]?.find(r=>r.lineId===row.lineId&&r.stationIds.includes(row.a)&&r.stationIds.includes(row.b));
@@ -305,13 +306,13 @@ if(fresh.length){
   const {family,from,to}=record, [a,b]=[from,to].sort();
   const source=from===a?record.points:[...record.points].reverse();
   const start=stations[a].game?.xy??stations[a].xy,end=stations[b].game?.xy??stations[b].xy;
-  const exact=strict.has(family);
+  const exact=strict.has(family)||record.legacySource===true;
   const points=exact?[...source]:[start],gaps=[];
   // The route is exact; ONLY local station marker offsets are visual gaps, not graph links.
   if(!exact&&JSON.stringify(start)!==JSON.stringify(source[0])){points.push(...bridge(start,source[0],null,source[1]));gaps.push([0,points.length-1]);}
   if(!exact)points.push(...source.slice(1));
   if(!exact&&JSON.stringify(end)!==JSON.stringify(source.at(-1))){const i=points.length-1;points.push(...bridge(points[i],end,points[i-1],null));gaps.push([i,points.length-1]);}
-  const directionProof={from,to,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres,timetableSourceSha256:record.timetableSourceSha256,rawEndpointClippingProof:record.rawEndpointClippingProof,lineId:record.routeVariant?record.lineId:undefined,routeVariant:record.routeVariant,sourceSpans:record.sourceSpans,junctionProof:record.junctionProof,...(record.priorRawTrackIds?{priorRawSourceSha256:record.priorRawSourceSha256,priorRawTrackIds:record.priorRawTrackIds,verification:record.verification,sourcePolylineMaxDeviationMetres:record.sourcePolylineMaxDeviationMetres}:null)};
+  const directionProof={from,to,legacySource:record.legacySource||undefined,stationIds:[record.a,record.b],expectedLegMetres:record.expectedLegMetres,actualMetres:record.lengthMetres,timetableSourceSha256:record.timetableSourceSha256,rawEndpointClippingProof:record.rawEndpointClippingProof,lineId:record.routeVariant||record.legacySource?record.lineId:undefined,routeVariant:record.routeVariant,sourceSpans:record.sourceSpans,junctionProof:record.junctionProof,...(record.priorRawTrackIds?{priorRawSourceSha256:record.priorRawSourceSha256,priorRawTrackIds:record.priorRawTrackIds,verification:record.verification,sourcePolylineMaxDeviationMetres:record.sourcePolylineMaxDeviationMetres}:null)};
   const same=traces.find(edge=>edge.sourceProof&&edge.a===a&&edge.b===b&&edge.names.includes(family)&&edge.routeVariant===record.routeVariant&&JSON.stringify(edge.points)===JSON.stringify(points));
   if(same){if(same.from!==from)delete same.from;same.sourceProof.directions.push(directionProof);continue;}
   traces.push({a,b,names:[family],from,routeVariant:record.routeVariant,points,gaps,matched:true,verified:1,stationTrackAnchors:exact?[source[0],source.at(-1)]:[JSON.stringify(start)!==JSON.stringify(source[0])?source[0]:null,JSON.stringify(end)!==JSON.stringify(source.at(-1))?source.at(-1):null],strictSource:exact||undefined,sourceProof:{geoSha256:record.geometrySourceSha256,sourcePathIds:record.sourcePathIds,lineId:record.lineId,directions:[directionProof]}});
