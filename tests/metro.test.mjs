@@ -935,7 +935,7 @@ test("구로역 진입 선형과 승강장 축을 정렬하고 모든 역의 끝
   }
 });
 
-import { platformLane, projectRail } from "../geometry.mjs";
+import { platformLane, displayRails } from "../geometry.mjs";
 test("병행 승강장 간격과 앞뒤 진입선 접선이 확대 배율과 무관하게 유지된다",()=>{
   const points=Array.from({length:21},(_,i)=>[i*.0005,0]);
   const edges=[0,1].map(i=>({a:i?"C":"A", b:"B", names:i?["Y","X"]:["X","Y"],
@@ -1005,7 +1005,7 @@ test("곡선 승강장의 양쪽 선로가 동일한 중심과 휘어진 승강�
 });
 
 test("환승역의 노선별 원본 진입점과 화면 승강장 중심 일치 및 양방향 연결",()=>{
-  const edges=tracks.traces.map(e=>projectRail(e,data.stations));
+  const edges=displayRails(tracks.traces,data.stations);
   const groups=stationApproaches(edges);
   const centers=new Map();
   const z=93000;
@@ -1536,7 +1536,7 @@ test("연장 구간의 신규 역이 본선을 따라 순서대로 배치된다"
 });
 
 test("새 원본 선로의 확대 승강장과 진입 곡선이 이어지고 역행하지 않는다",()=>{
-  const edges=tracks.traces.map(e=>projectRail(e,data.stations));
+  const edges=displayRails(tracks.traces,data.stations);
   stationApproaches(edges,data.stations);
   for(const edge of edges.filter(e=>e.sourceProof)){
     const z=93000,path=edge.rawPoints.map(p=>p.map(x=>x*z));
@@ -1556,4 +1556,59 @@ test("새 원본 선로의 확대 승강장과 진입 곡선이 이어지고 역
       prev=dir;
     }
   }
+});
+
+test("DOT 회덕은 계룡·옥천 승강장에 양방향 운행 경로가 각각 연결된다",()=>{
+  const edges=displayRails(tracks.traces,data.stations);
+  stationApproaches(edges,data.stations);
+  const rows=edges.filter(e=>e.b==="회덕"&&e.names.includes("충청선"));
+  const table=new Map();
+  for(const e of rows)indexGeographicTrace(table,e);
+  for(const z of [22000,93000,170000]){
+    const positions=[];
+    for(const next of ["서대전","대전"]){
+      const t={line:"충청선",s:["와동(대전)","회덕",next].map(n=>({n}))};
+      const home=[];
+      for(const other of ["와동(대전)",next])for(const pair of [[other,"회덕"],["회덕",other]]){
+        const e=geographicTrackForTrip(table,t,...pair);
+        assert.equal(platformKey(e,1),next==="서대전"?"회덕|서대전":"회덕");
+        const path=e.rawPoints.map(p=>p.map(x=>x*z));
+        const {lane,bars}=platformLane(e,"충청선",path,path,z,()=>true);
+        assert.deepEqual(lane.at(-1),[bars[1].x,bars[1].y]);
+        home.push(lane.at(-1));
+      }
+      for(const p of home)assert.deepEqual(p,home[0]);
+      positions.push(home[0]);
+    }
+    assert.ok(positions[1][0]-positions[0][0]>z*.002);
+  }
+});
+
+test("서청주 북측은 구성·북청주 공용 진입로를 따라가고 실제 분기선은 보존한다",()=>{
+  const edges=displayRails(tracks.traces,data.stations);
+  stationApproaches(edges,data.stations);
+  const north=edges.filter(e=>e.b==="서청주" && ["구성","북청주"].includes(e.a));
+  assert.equal(north.length,3);
+  assert.equal(north.filter(e=>e.displayTwin).length,1);
+  const paths=north.map(e=>{
+    const path=e.rawPoints.map(p=>p.map(x=>x*93000));
+    return platformLane(e,"충청선",path,path,93000,()=>true).lane.reverse();
+  });
+  // 역 중심의 중복 표본 수와 무관하게 공용 구간 600px의 실제 궤적을 비교한다.
+  const at=(path,d)=>{
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i],span=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if(span>0 && d<=span)return a.map((x,k)=>x+(b[k]-x)*d/span);
+      d-=span;
+    }
+    assert.fail("공용 진입로가 짧음");
+  };
+  for(const path of paths.slice(1))for(let d=0;d<=600;d+=10){
+    const [x,y]=at(paths[0],d),[a,b]=at(path,d);
+    assert.ok(Math.hypot(a-x,b-y)<.1,"공용 진입로 분리 "+d);
+  }
+  const pair={strictSource:true,a:"A",b:"B",names:["L"],gaps:[],matched:true};
+  const separate=displayRails([1,-1].map(k=>({...pair,from:k>0?"A":"B",
+    points:[[0,0],[.01,.002*k],[.02,0]]})),{A:{xy:[0,0]},B:{xy:[.02,0]}});
+  assert.ok(separate.every(e=>!e.displayTwin));
 });

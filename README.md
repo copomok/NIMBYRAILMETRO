@@ -73,6 +73,6 @@ python3 -m http.server 8789 --bind 127.0.0.1 --directory ..
 
 ### DOT 선로와 역 추가 시 확인 사항
 
-- 원본 운행 경로와 검증 좌표는 보존하고, 운행 선로는 모두 `projectRail` → `stationApproaches` → `platformLane`을 거쳐 표시합니다. `strictSource`도 승강장 렌더링과 연결 검사에 포함합니다.
+- 원본 운행 경로와 검증 좌표는 보존하고, 운행 선로는 모두 `displayRails` → `stationApproaches` → `platformLane`을 거쳐 표시합니다. `strictSource`도 승강장 렌더링과 연결 검사에 포함합니다.
 - 새 역과 순서가 변경된 기존 역의 앞뒤 구간을 함께 검토합니다. 자동 배치에서 선로가 되돌아가면 `layout.mjs`의 `alignExtensions`에서 해당 구간 좌표를 함께 조정합니다.
 - `node package.mjs` 후 `node --test tests/*.mjs`로 역 순서, 중복 좌표, 선로와 다른 역의 겹침, 양방향 승강장 중심 및 역 주변 급회전을 검사합니다. PC와 모바일의 전체 지리 지도와 역 상세 지도에서 확대해 확인합니다.

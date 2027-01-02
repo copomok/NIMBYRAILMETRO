@@ -32,7 +32,7 @@ function fitPanel() {
 fitPanel();
 new ResizeObserver(fitPanel).observe(navBar);
 import {
-  indexSharedRails, projectRail, railOffsets, travelProgress, stationApproaches, platformLane, platformOffset, boardColumns,
+  indexSharedRails, displayRails, railOffsets, travelProgress, stationApproaches, platformLane, platformOffset, boardColumns,
   stationBoards,
   stationNeighbors,
   exitLanes,
@@ -1305,7 +1305,7 @@ function paintNetwork(ctx, project, w, h, z, accepts = () => true) {
       const stroke=useRails
         ? platformLane(edge,name,path,lane,z,accepts) : {lane,gaps:edge.strictSource?[]:edge.gaps};
       stroke.color=lines[name].color;
-      strokes.push(stroke);
+      if (!edge.displayTwin) strokes.push(stroke);
       if (!lanes.has(edge)) lanes.set(edge,new Map());
       lanes.get(edge).set(name,stroke.lane);
       if (z>=22000 && stroke.bars) {
@@ -1951,7 +1951,7 @@ function loadTracks() {
   loadingTracks = load("tracks")
     .then((payload) => {
       if (payload.mapSource !== data.mapSource) throw Error();
-      payload.traces=payload.traces.map(edge=>projectRail(edge,stations));
+      payload.traces=displayRails(payload.traces,stations);
       platformGroups=stationApproaches(payload.traces,stations);
       indexSharedRails(payload.traces);
       for (const edge of payload.traces) {

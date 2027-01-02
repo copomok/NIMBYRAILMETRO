@@ -601,26 +601,104 @@ export function platformOffset(group,line,z,accepts) {
   return {dx:along*u-across*v,dy:along*v+across*u,width,parts:slot.length,offset,half};
 }
 
-// 원본 검증 좌표와 화면용 좌표를 분리한다. 상·하행이 서로 다른 위치에서
-// 잘려도 같은 승강장의 모든 진입부는 동일한 기준점으로 투영해야 한다.
-export function projectRail(edge,stations) {
-  const points=edge.points.map(mercator);
-  const stationTrackAnchors=edge.stationTrackAnchors?.map(p=>p&&mercator(p));
-  if (!edge.strictSource) return {...edge,points,stationTrackAnchors};
-  const gaps=[];
-  for (const end of [0,1]) {
-    const station=stations[end?edge.b:edge.a];
-    const center=mercator(station.game?.xy ?? station.xy);
-    if (center.every((x,k)=>x===points.at(end?-1:0)[k])) continue;
-    if (end) {
-      gaps.push([points.length-1,points.length]);
-      points.push(center);
-    } else {
-      gaps.push([0,1]);
-      points.unshift(center);
+function projectRail(edge) {
+  return {...edge,points:edge.points.map(mercator),
+    stationTrackAnchors:edge.stationTrackAnchors?.map(p=>p&&mercator(p))};
+}
+
+// 운행 원본은 상하행별로 보관하되 역 구내에서 서로 다른 위치로 잘린
+// 동일 본선은 한 번만 그린다. 방면이 다른 분기선은 비교 대상에서 제외한다.
+function nearestRailPoint(path,p) {
+  let best={distance:Infinity};
+  for(let i=1;i<path.length;i++){
+    const [x,y]=path[i-1],dx=path[i][0]-x,dy=path[i][1]-y;
+    const t=Math.max(0,Math.min(1,((p[0]-x)*dx+(p[1]-y)*dy)/(dx*dx+dy*dy||1)));
+    const point=[x+dx*t,y+dy*t],distance=Math.hypot(point[0]-p[0],point[1]-p[1]);
+    if(distance<best.distance)best={point,distance,i};
+  }
+  return best;
+}
+
+// 역 중심을 지나 반대편 승강장 끝까지 포함한 원본의 초과분만 잘라낸다.
+function trimPlatform(path,center){
+  const hit=nearestRailPoint(path,center);
+  if(hit.distance>.003 || Math.hypot(...hit.point.map((x,k)=>x-path[0][k]))>.006) return path;
+  const tail=path.slice(hit.i);
+  if(Math.hypot(...tail[0].map((x,k)=>x-hit.point[k]))<1e-8) tail.shift();
+  return tail.length?[hit.point,...tail]:path;
+}
+
+export function displayRails(traces,stations){
+  const pairs=new Map();
+  const distance=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1]);
+  const center=n=>mercator(stations[n].game?.xy??stations[n].xy);
+  const edges=traces.map(edge=>{
+    if(!edge.strictSource)return projectRail(edge,stations);
+    const a=center(edge.a),b=center(edge.b);
+    const points=trimPlatform(trimPlatform(edge.points.map(mercator),a).reverse(),b).reverse();
+    const row={...edge,points};
+    if(edge.b==="회덕" && edge.names.includes("충청선") &&
+        (edge.routeVariant==="서대전" || edge.a==="서대전")) row.via="서대전";
+    const key=JSON.stringify([edge.names,edge.a,edge.b,edge.routeVariant,row.via]);
+    if(!pairs.has(key))pairs.set(key,[]);
+    pairs.get(key).push(row);
+    return row;
+  });
+  function sharesApproach(edge,station,path){
+    const origin=center(station);
+    const local=path.filter(p=>distance(p,origin)>.005 && distance(p,origin)<.012);
+    return local.length>1 && local.every(p=>nearestRailPoint(edge.points,p).distance<.0003);
+  }
+  for(const rows of pairs.values()){
+    const [one,two]=rows;
+    const a=center(one.a),b=center(one.b);
+    // 양 끝의 승강장 길이 차이는 허용하되 실제로 갈라지는 입체교차는 보존한다.
+    const sameTrack=(x,y)=>{
+      const span=distance(a,b),margin=Math.min(.006,span*.24);
+      const interior=x.points.filter(p=>Math.min(distance(a,p),distance(b,p))>margin);
+      return interior.length && interior.every(p=>nearestRailPoint(y.points,p).distance<.00046);
+    };
+    if(rows.length===2 && one.from && two.from && one.from!==two.from &&
+        sameTrack(one,two) && sameTrack(two,one)){
+      const score=e=>distance(e.points[0],a)+distance(e.points.at(-1),b);
+      const main=score(one)<=score(two)?one:two;
+      one.points=two.points=main.points;
+      two.displayTwin=true;
+    }
+    for(const row of rows){
+      let points=row.points.slice();
+      // 기존 본선과 동일한 역 진입로인 경우 원래 선형을 분기점까지 공유한다.
+      // 회덕처럼 방면이 다른 승강장끼리는 절대 연결하지 않는다.
+      for(const end of [0,1]){
+        const station=end?row.b:row.a;
+        const old=edges.find(e=>!e.strictSource && e.matched && e.names.includes(row.names[0]) &&
+          [e.a,e.b].includes(station) && platformKey(e,e.b===station)===platformKey(row,end) &&
+          e.points.length>2 && sharesApproach(e,station,end?[...points].reverse():points));
+        if(!old)continue;
+        const line=old.b===station?[...old.points].reverse():old.points;
+        const local=end?[...points].reverse():points;
+        const join=local.findIndex(p=>distance(p,line[0])>.008 && distance(p,line[0])<.012 &&
+          nearestRailPoint(line,p).distance<.00009);
+        if(join<1) continue;
+        const hit=nearestRailPoint(line,local[join]);
+        const gap=old.gaps.find(([i,j])=>old.b===station?j===line.length-1:i===0);
+        const first=gap?(old.b===station?line.length-1-gap[0]:gap[1]):0;
+        if(hit.i<=first)continue;
+        points=[...line.slice(first,hit.i),hit.point,...local.slice(join+1)];
+        if(end)points.reverse();
+      }
+      row.stationTrackAnchors=[points[0],points.at(-1)];
+      // DOT 이전 회덕 분기에서 확인한 동·서측 선로의 승강장 기준점.
+      if(row.b==="회덕" && row.names.includes("충청선"))
+        row.stationTrackAnchors[1]=mercator(row.via==="서대전"
+          ? [127.42008697906965,36.36748955752907] : [127.42242738796044,36.36706239118685]);
+      row.gaps=[];
+      if(distance(a,points[0])>1e-9){points.unshift(a);row.gaps.push([0,1]);}
+      if(distance(b,points.at(-1))>1e-9){row.gaps.push([points.length-1,points.length]);points.push(b);}
+      row.points=points;
     }
   }
-  return {...edge,points,stationTrackAnchors,gaps};
+  return edges;
 }
 
 export function stationApproaches(edges,stations={}) {
